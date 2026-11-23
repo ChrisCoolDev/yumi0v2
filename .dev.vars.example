@@ -1,0 +1,12 @@
+# Local Cloudflare Workers secrets for `vite dev` / `wrangler dev`
+# Copy to `.dev.vars` (gitignored) and fill with your local values.
+DATABASE_URL=postgres://user:password@ep-example.eu-central-1.aws.neon.tech/neondb?sslmode=require
+APP_ENCRYPTION_KEY=
+BETTER_AUTH_SECRET=
+BETTER_AUTH_URL=http://localhost:3000
+META_APP_SECRET=
+WHATSAPP_VERIFY_TOKEN=
+WHATSAPP_API_VERSION=v22.0
+AI_PRIMARY_PROVIDER=workers-ai
+GOOGLE_GENERATIVE_AI_API_KEY=
+CF_AI_GATEWAY_ID=
