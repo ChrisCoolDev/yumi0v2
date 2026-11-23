@@ -11,13 +11,25 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-function base64ToBytes(base64: string): Uint8Array {
+function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(base64)
-  const bytes = new Uint8Array(binary.length)
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length))
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i)
   }
   return bytes
+}
+
+function toArrayBufferView(data: string | Uint8Array): Uint8Array<ArrayBuffer> {
+  if (typeof data === 'string') {
+    const encoded = textEncoder.encode(data)
+    const copy = new Uint8Array(new ArrayBuffer(encoded.byteLength))
+    copy.set(encoded)
+    return copy
+  }
+  const copy = new Uint8Array(new ArrayBuffer(data.byteLength))
+  copy.set(data)
+  return copy
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -115,13 +127,12 @@ export async function hmacSha256Hex(
 ): Promise<string> {
   const key = await crypto.subtle.importKey(
     'raw',
-    textEncoder.encode(secret),
+    toArrayBufferView(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign'],
   )
-  const data = typeof payload === 'string' ? textEncoder.encode(payload) : payload
-  const sig = await crypto.subtle.sign('HMAC', key, data)
+  const sig = await crypto.subtle.sign('HMAC', key, toArrayBufferView(payload))
   return bytesToHex(new Uint8Array(sig))
 }
 

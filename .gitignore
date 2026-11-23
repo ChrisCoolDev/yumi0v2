@@ -11,6 +11,7 @@ scratch/
 dist/
 .output/
 .wrangler/
+.tanstack/
 frontend/dist/
 frontend/build_log.txt
 *.log
