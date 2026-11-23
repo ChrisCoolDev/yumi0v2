@@ -1,0 +1,28 @@
+{
+  "name": "whatsapp-automation",
+  "version": "2.0.0",
+  "description": "Assistant WhatsApp automatisé multi-commerçants pour le Cameroun — Cloud API + Groq + NotchPay",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "merchant:create": "node src/scripts/create-merchant.js"
+  },
+  "keywords": [
+    "whatsapp",
+    "bot",
+    "groq",
+    "cameroun",
+    "cloud-api"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^8.5.0",
+    "form-data": "^4.0.5",
+    "helmet": "^8.1.0",
+    "pg": "^8.20.0"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "categories": [
+    {
+      "name": "🍗 Plats Principaux",
+      "name_en": "🍗 Main Courses",
+      "products": [
+        { "id": 1, "name": "Poulet DG", "name_en": "Poulet DG", "price": 3500, "description": "Poulet braisé avec plantain et légumes" },
+        { "id": 2, "name": "Ndolé", "name_en": "Ndolé", "price": 3000, "description": "Ndolé aux crevettes et viande" },
+        { "id": 3, "name": "Eru", "name_en": "Eru", "price": 2500, "description": "Eru traditionnel avec water fufu" },
+        { "id": 4, "name": "Poulet Braisé", "name_en": "Grilled Chicken", "price": 3000, "description": "Poulet braisé entier avec piment et condiments" },
+        { "id": 5, "name": "Poisson Braisé", "name_en": "Grilled Fish", "price": 4000, "description": "Bar ou maquereau braisé avec miondo" },
+        { "id": 6, "name": "Riz Sauté", "name_en": "Fried Rice", "price": 2000, "description": "Riz sauté aux légumes et viande" }
+      ]
+    },
+    {
+      "name": "🥘 Accompagnements",
+      "name_en": "🥘 Sides",
+      "products": [
+        { "id": 7, "name": "Plantain Frit", "name_en": "Fried Plantains", "price": 500, "description": "Portion de plantain mûr frit" },
+        { "id": 8, "name": "Miondo", "name_en": "Miondo", "price": 200, "description": "Bâton de manioc" },
+        { "id": 9, "name": "Riz Nature", "name_en": "White Rice", "price": 300, "description": "Portion de riz blanc" }
+      ]
+    },
+    {
+      "name": "🥤 Boissons",
+      "name_en": "🥤 Drinks",
+      "products": [
+        { "id": 10, "name": "Top Pamplemousse", "name_en": "Top Grapefruit", "price": 500, "description": "Boisson gazeuse locale" },
+        { "id": 11, "name": "Coca-Cola", "name_en": "Coca-Cola", "price": 500, "description": "Canette 33cl" },
+        { "id": 12, "name": "Jus de Foléré", "name_en": "Hibiscus Juice (Bissap)", "price": 300, "description": "Jus d'hibiscus frais" },
+        { "id": 13, "name": "Eau Minérale", "name_en": "Mineral Water", "price": 300, "description": "Bouteille 50cl" },
+        { "id": 14, "name": "Malta Guinness", "name_en": "Malta Guinness", "price": 600, "description": "Boisson maltée 33cl" },
+        { "id": 15, "name": "Bière 33 Export", "name_en": "33 Export Beer", "price": 700, "description": "Bière locale 65cl" }
+      ]
+    },
+    {
+      "name": "🍰 Desserts & Snacks",
+      "name_en": "🍰 Desserts & Snacks",
+      "products": [
+        { "id": 16, "name": "Beignets Haricot", "name_en": "Puff-Puff and Beans", "price": 100, "description": "Beignets de haricot (par 5)" },
+        { "id": 17, "name": "Gâteau de Pistache", "name_en": "Pistachio Cake", "price": 500, "description": "Gâteau traditionnel camerounais" },
+        { "id": 18, "name": "Beignets Farine", "name_en": "Puff-Puff", "price": 100, "description": "Beignets sucrés (par 5)" }
+      ]
+    }
+  ]
+}

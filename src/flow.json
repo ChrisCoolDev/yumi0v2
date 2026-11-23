@@ -1,0 +1,131 @@
+{
+  "version": "6.0",
+  "data_api_version": "3.0",
+  "routing_model": {
+    "COLLECTION_SCREEN": [
+      "MENU_SCREEN"
+    ],
+    "MENU_SCREEN": []
+  },
+  "screens": [
+    {
+      "id": "COLLECTION_SCREEN",
+      "title": "Yumi Demo",
+      "data": {
+        "catalog": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          },
+          "__example__": [
+            { "id": "1", "title": "Burger", "description": "3000 FCFA" }
+          ]
+        }
+      },
+      "terminal": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "collection_form",
+            "children": [
+              {
+                "type": "TextHeading",
+                "text": "Mode de collection"
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "label": "Mode de collection",
+                "name": "collection_mode",
+                "data-source": [
+                  { "id": "delivery", "title": "Livraison" },
+                  { "id": "pickup", "title": "Récupération en magasin" }
+                ],
+                "required": true
+              },
+              {
+                "type": "Footer",
+                "label": "Continuer",
+                "on-click-action": {
+                  "name": "navigate",
+                  "next": {
+                    "type": "screen",
+                    "name": "MENU_SCREEN"
+                  },
+                  "payload": {
+                    "catalog": "${data.catalog}",
+                    "collection_mode": "${form.collection_mode}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "MENU_SCREEN",
+      "title": "Le Menu",
+      "data": {
+        "collection_mode": { 
+          "type": "string",
+          "__example__": "delivery"
+        },
+        "catalog": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          },
+          "__example__": [
+            { "id": "1", "title": "Burger", "description": "3000 FCFA" }
+          ]
+        }
+      },
+      "terminal": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "menu_form",
+            "children": [
+              {
+                "type": "TextHeading",
+                "text": "Choisissez vos plats"
+              },
+              {
+                "type": "CheckboxGroup",
+                "label": "Plats",
+                "name": "selected_items",
+                "data-source": "${data.catalog}",
+                "required": true
+              },
+              {
+                "type": "Footer",
+                "label": "Ajouter au panier",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "collection_mode": "${data.collection_mode}",
+                    "selected_items": "${form.selected_items}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

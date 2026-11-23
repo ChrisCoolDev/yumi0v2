@@ -1,0 +1,8 @@
+node_modules/
+auth/
+.env
+.git/
+.gitignore
+*.md
+docs/
+.DS_Store
