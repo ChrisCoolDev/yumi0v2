@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { createFileRoute, Outlet, redirect, useNavigate } from '@tanstack/react-router'
-import { Home, MailPlus, Store, Terminal } from 'lucide-react'
+import { MailPlus, Store, Terminal } from 'lucide-react'
 import { AppShell, type NavItem } from '@/components/ui'
 import { signOut } from '@/lib/auth-client'
 import { getCurrentSessionFn } from '@/server/auth.functions'
@@ -26,13 +26,12 @@ function AdminLayout() {
   const [search, setSearch] = React.useState('')
 
   const primaryNav: NavItem[] = [
-    { label: "Vue d'ensemble", to: '/admin', icon: Home, exact: true },
-    { label: 'Commercants', to: '/admin', icon: Store },
-    { label: 'Invitations', to: '/admin', icon: MailPlus },
+    { label: 'Commercants', to: '/admin', icon: Store, exact: true },
+    { label: 'Invitations', to: '/admin/invitations', icon: MailPlus },
   ]
 
   const bottomNav: NavItem[] = [
-    { label: 'Developers', to: '/admin', icon: Terminal },
+    { label: 'Developers', to: '/admin/developers', icon: Terminal },
   ]
 
   const handleSignOut = async () => {

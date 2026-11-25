@@ -14,11 +14,18 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SelectStoreRouteImport } from './routes/select-store'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
+import { Route as AdminDevelopersRouteImport } from './routes/admin.developers'
+import { Route as AdminInvitationsRouteImport } from './routes/admin.invitations'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as StoreSlugRouteImport } from './routes/store.$slug'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as StoreSlugIndexRouteImport } from './routes/store.$slug.index'
+import { Route as StoreSlugCatalogRouteImport } from './routes/store.$slug.catalog'
+import { Route as StoreSlugDeliveryRouteImport } from './routes/store.$slug.delivery'
+import { Route as StoreSlugDevelopersRouteImport } from './routes/store.$slug.developers'
+import { Route as StoreSlugOnboardingRouteImport } from './routes/store.$slug.onboarding'
+import { Route as StoreSlugSettingsRouteImport } from './routes/store.$slug.settings'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -43,6 +50,16 @@ const SelectStoreRoute = SelectStoreRouteImport.update({
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminDevelopersRoute = AdminDevelopersRouteImport.update({
+  id: '/developers',
+  path: '/developers',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminInvitationsRoute = AdminInvitationsRouteImport.update({
+  id: '/invitations',
+  path: '/invitations',
   getParentRoute: () => AdminRoute,
 } as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
@@ -70,27 +87,66 @@ const StoreSlugIndexRoute = StoreSlugIndexRouteImport.update({
   path: '/',
   getParentRoute: () => StoreSlugRoute,
 } as any)
+const StoreSlugCatalogRoute = StoreSlugCatalogRouteImport.update({
+  id: '/catalog',
+  path: '/catalog',
+  getParentRoute: () => StoreSlugRoute,
+} as any)
+const StoreSlugDeliveryRoute = StoreSlugDeliveryRouteImport.update({
+  id: '/delivery',
+  path: '/delivery',
+  getParentRoute: () => StoreSlugRoute,
+} as any)
+const StoreSlugDevelopersRoute = StoreSlugDevelopersRouteImport.update({
+  id: '/developers',
+  path: '/developers',
+  getParentRoute: () => StoreSlugRoute,
+} as any)
+const StoreSlugOnboardingRoute = StoreSlugOnboardingRouteImport.update({
+  id: '/onboarding',
+  path: '/onboarding',
+  getParentRoute: () => StoreSlugRoute,
+} as any)
+const StoreSlugSettingsRoute = StoreSlugSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => StoreSlugRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
   '/login': typeof LoginRoute
   '/select-store': typeof SelectStoreRoute
+  '/admin/developers': typeof AdminDevelopersRoute
+  '/admin/invitations': typeof AdminInvitationsRoute
   '/api/health': typeof ApiHealthRoute
   '/invite/$token': typeof InviteTokenRoute
   '/store/$slug': typeof StoreSlugRouteWithChildren
   '/admin/': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/store/$slug/catalog': typeof StoreSlugCatalogRoute
+  '/store/$slug/delivery': typeof StoreSlugDeliveryRoute
+  '/store/$slug/developers': typeof StoreSlugDevelopersRoute
+  '/store/$slug/onboarding': typeof StoreSlugOnboardingRoute
+  '/store/$slug/settings': typeof StoreSlugSettingsRoute
   '/store/$slug/': typeof StoreSlugIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/select-store': typeof SelectStoreRoute
+  '/admin/developers': typeof AdminDevelopersRoute
+  '/admin/invitations': typeof AdminInvitationsRoute
   '/api/health': typeof ApiHealthRoute
   '/invite/$token': typeof InviteTokenRoute
   '/admin': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/store/$slug/catalog': typeof StoreSlugCatalogRoute
+  '/store/$slug/delivery': typeof StoreSlugDeliveryRoute
+  '/store/$slug/developers': typeof StoreSlugDevelopersRoute
+  '/store/$slug/onboarding': typeof StoreSlugOnboardingRoute
+  '/store/$slug/settings': typeof StoreSlugSettingsRoute
   '/store/$slug': typeof StoreSlugIndexRoute
 }
 export interface FileRoutesById {
@@ -99,11 +155,18 @@ export interface FileRoutesById {
   '/admin': typeof AdminRouteWithChildren
   '/login': typeof LoginRoute
   '/select-store': typeof SelectStoreRoute
+  '/admin/developers': typeof AdminDevelopersRoute
+  '/admin/invitations': typeof AdminInvitationsRoute
   '/api/health': typeof ApiHealthRoute
   '/invite/$token': typeof InviteTokenRoute
   '/store/$slug': typeof StoreSlugRouteWithChildren
   '/admin/': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/store/$slug/catalog': typeof StoreSlugCatalogRoute
+  '/store/$slug/delivery': typeof StoreSlugDeliveryRoute
+  '/store/$slug/developers': typeof StoreSlugDevelopersRoute
+  '/store/$slug/onboarding': typeof StoreSlugOnboardingRoute
+  '/store/$slug/settings': typeof StoreSlugSettingsRoute
   '/store/$slug/': typeof StoreSlugIndexRoute
 }
 export interface FileRouteTypes {
@@ -113,21 +176,35 @@ export interface FileRouteTypes {
     | '/admin'
     | '/login'
     | '/select-store'
+    | '/admin/developers'
+    | '/admin/invitations'
     | '/api/health'
     | '/invite/$token'
     | '/store/$slug'
     | '/admin/'
     | '/api/auth/$'
+    | '/store/$slug/catalog'
+    | '/store/$slug/delivery'
+    | '/store/$slug/developers'
+    | '/store/$slug/onboarding'
+    | '/store/$slug/settings'
     | '/store/$slug/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/login'
     | '/select-store'
+    | '/admin/developers'
+    | '/admin/invitations'
     | '/api/health'
     | '/invite/$token'
     | '/admin'
     | '/api/auth/$'
+    | '/store/$slug/catalog'
+    | '/store/$slug/delivery'
+    | '/store/$slug/developers'
+    | '/store/$slug/onboarding'
+    | '/store/$slug/settings'
     | '/store/$slug'
   id:
     | '__root__'
@@ -135,11 +212,18 @@ export interface FileRouteTypes {
     | '/admin'
     | '/login'
     | '/select-store'
+    | '/admin/developers'
+    | '/admin/invitations'
     | '/api/health'
     | '/invite/$token'
     | '/store/$slug'
     | '/admin/'
     | '/api/auth/$'
+    | '/store/$slug/catalog'
+    | '/store/$slug/delivery'
+    | '/store/$slug/developers'
+    | '/store/$slug/onboarding'
+    | '/store/$slug/settings'
     | '/store/$slug/'
   fileRoutesById: FileRoutesById
 }
@@ -191,6 +275,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminIndexRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/developers': {
+      id: '/admin/developers'
+      path: '/developers'
+      fullPath: '/admin/developers'
+      preLoaderRoute: typeof AdminDevelopersRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/invitations': {
+      id: '/admin/invitations'
+      path: '/invitations'
+      fullPath: '/admin/invitations'
+      preLoaderRoute: typeof AdminInvitationsRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/api/health': {
       id: '/api/health'
       path: '/api/health'
@@ -226,24 +324,73 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StoreSlugIndexRouteImport
       parentRoute: typeof StoreSlugRoute
     }
+    '/store/$slug/catalog': {
+      id: '/store/$slug/catalog'
+      path: '/catalog'
+      fullPath: '/store/$slug/catalog'
+      preLoaderRoute: typeof StoreSlugCatalogRouteImport
+      parentRoute: typeof StoreSlugRoute
+    }
+    '/store/$slug/delivery': {
+      id: '/store/$slug/delivery'
+      path: '/delivery'
+      fullPath: '/store/$slug/delivery'
+      preLoaderRoute: typeof StoreSlugDeliveryRouteImport
+      parentRoute: typeof StoreSlugRoute
+    }
+    '/store/$slug/developers': {
+      id: '/store/$slug/developers'
+      path: '/developers'
+      fullPath: '/store/$slug/developers'
+      preLoaderRoute: typeof StoreSlugDevelopersRouteImport
+      parentRoute: typeof StoreSlugRoute
+    }
+    '/store/$slug/onboarding': {
+      id: '/store/$slug/onboarding'
+      path: '/onboarding'
+      fullPath: '/store/$slug/onboarding'
+      preLoaderRoute: typeof StoreSlugOnboardingRouteImport
+      parentRoute: typeof StoreSlugRoute
+    }
+    '/store/$slug/settings': {
+      id: '/store/$slug/settings'
+      path: '/settings'
+      fullPath: '/store/$slug/settings'
+      preLoaderRoute: typeof StoreSlugSettingsRouteImport
+      parentRoute: typeof StoreSlugRoute
+    }
   }
 }
 
 interface AdminRouteChildren {
+  AdminDevelopersRoute: typeof AdminDevelopersRoute
+  AdminInvitationsRoute: typeof AdminInvitationsRoute
   AdminIndexRoute: typeof AdminIndexRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
+  AdminDevelopersRoute: AdminDevelopersRoute,
+  AdminInvitationsRoute: AdminInvitationsRoute,
   AdminIndexRoute: AdminIndexRoute,
 }
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
 
 interface StoreSlugRouteChildren {
+  StoreSlugCatalogRoute: typeof StoreSlugCatalogRoute
+  StoreSlugDeliveryRoute: typeof StoreSlugDeliveryRoute
+  StoreSlugDevelopersRoute: typeof StoreSlugDevelopersRoute
+  StoreSlugOnboardingRoute: typeof StoreSlugOnboardingRoute
+  StoreSlugSettingsRoute: typeof StoreSlugSettingsRoute
   StoreSlugIndexRoute: typeof StoreSlugIndexRoute
 }
 
 const StoreSlugRouteChildren: StoreSlugRouteChildren = {
+  StoreSlugCatalogRoute: StoreSlugCatalogRoute,
+  StoreSlugDeliveryRoute: StoreSlugDeliveryRoute,
+  StoreSlugDevelopersRoute: StoreSlugDevelopersRoute,
+  StoreSlugOnboardingRoute: StoreSlugOnboardingRoute,
+  StoreSlugSettingsRoute: StoreSlugSettingsRoute,
   StoreSlugIndexRoute: StoreSlugIndexRoute,
 }
 
