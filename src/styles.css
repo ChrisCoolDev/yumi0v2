@@ -1,5 +1,31 @@
-
 @import "tailwindcss";
+
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --color-stripe-primary: #635BFF;
+  --color-stripe-primary-hover: #5249F5;
+  --color-stripe-primary-subtle: #EEF2FF;
+  --color-stripe-ink: #1A1F36;
+  --color-stripe-body: #444444;
+  --color-stripe-muted: #697386;
+  --color-stripe-placeholder: #A3ACBA;
+  --color-stripe-surface: #F7F9FC;
+  --color-stripe-border: #E5E7EB;
+  --shadow-stripe-control: 0 1px 1px 0 rgba(33, 37, 44, 0.16);
+  --shadow-stripe-primary: 0 1px 1px 0 rgba(10, 33, 86, 0.16);
+  --shadow-stripe-overlay: 0 3px 6px 0 rgba(0, 0, 0, 0.12), 0 7px 14px 0 rgba(48, 49, 61, 0.08);
+}
+
+:root {
+  --stripe-primary: #635BFF;
+  --stripe-primary-hover: #5249F5;
+  --stripe-bg: #FFFFFF;
+  --stripe-surface: #F7F9FC;
+  --stripe-border: #E5E7EB;
+  --stripe-ink: #1A1F36;
+  --stripe-text: #444444;
+  --stripe-secondary: #697386;
+}
 
 * {
   box-sizing: border-box;
@@ -13,5 +39,9 @@ body,
 
 body {
   margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: #444444;
+  background-color: #ffffff;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
-
