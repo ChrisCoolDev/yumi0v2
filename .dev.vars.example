@@ -1,6 +1,6 @@
 # Local Cloudflare Workers secrets for `vite dev` / `wrangler dev`
 # Copy to `.dev.vars` (gitignored) and fill with your local values.
-DATABASE_URL=postgresql://neondb_owner:npg_S9I3NWvayiFt@ep-dry-art-bhvdutft-pooler.c-10.eu-central-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+DATABASE_URL=
 APP_ENCRYPTION_KEY=
 BETTER_AUTH_SECRET=
 BETTER_AUTH_URL=http://localhost:3000

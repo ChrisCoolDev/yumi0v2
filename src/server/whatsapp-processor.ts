@@ -1,0 +1,107 @@
+import { eq } from 'drizzle-orm'
+import { createDb, schema } from '@/db'
+import { parseEnv } from '@/lib/env'
+import { logger } from '@/lib/logger'
+import { handleIncomingBotMessage } from './bot/handler'
+import {
+  markAsRead,
+  sendButtonMessage,
+  sendListMessage,
+  sendTextMessage,
+  type WhatsAppCredentials,
+} from './providers/whatsapp'
+import type { WhatsAppQueueJob } from './queue-types'
+import { resolveTenantByPhoneNumberId } from './whatsapp-tenant'
+
+export async function processWhatsAppJob(
+  job: WhatsAppQueueJob,
+  envObj: Record<string, unknown>,
+): Promise<void> {
+  const appEnv = parseEnv(envObj)
+  if (!appEnv.DATABASE_URL || !appEnv.APP_ENCRYPTION_KEY) {
+    throw new Error('DATABASE_URL or APP_ENCRYPTION_KEY is missing in Worker runtime')
+  }
+
+  const db = createDb(appEnv.DATABASE_URL)
+
+  try {
+    const tenant = await resolveTenantByPhoneNumberId(
+      db,
+      job.phoneNumberId,
+      appEnv.APP_ENCRYPTION_KEY,
+    )
+
+    if (!tenant) {
+      await db
+        .update(schema.webhookEvents)
+        .set({
+          status: 'rejected',
+          errorMessage: `Unknown or inactive phone_number_id: ${job.phoneNumberId}`,
+          processedAt: new Date(),
+        })
+        .where(eq(schema.webhookEvents.id, job.webhookEventId))
+      return
+    }
+
+    const creds: WhatsAppCredentials = {
+      phoneNumberId: tenant.whatsapp.phoneNumberId,
+      accessToken: tenant.whatsapp.accessToken,
+      apiVersion: appEnv.WHATSAPP_API_VERSION,
+    }
+
+    await markAsRead(creds, job.message.messageId)
+
+    const replies = await handleIncomingBotMessage({
+      db,
+      tenant,
+      message: job.message,
+    })
+
+    for (let i = 0; i < replies.length; i++) {
+      const bubble = replies[i]
+      if (typeof bubble === 'string') {
+        await sendTextMessage(creds, job.message.from, bubble)
+      } else if (bubble.type === 'buttons') {
+        await sendButtonMessage(creds, job.message.from, bubble.body, bubble.buttons)
+      } else if (bubble.type === 'list') {
+        await sendListMessage(
+          creds,
+          job.message.from,
+          bubble.body,
+          bubble.buttonText,
+          bubble.sections,
+        )
+      }
+
+      if (i < replies.length - 1) {
+        await new Promise((r) => setTimeout(r, 300))
+      }
+    }
+
+    await db
+      .update(schema.webhookEvents)
+      .set({
+        status: 'processed',
+        processedAt: new Date(),
+      })
+      .where(eq(schema.webhookEvents.id, job.webhookEventId))
+  } catch (error) {
+    const errMsg = error instanceof Error ? error.message : String(error)
+    logger.error('WhatsApp job failed', {
+      webhookEventId: job.webhookEventId,
+      merchantId: job.merchantId,
+      messageId: job.message.messageId,
+      error: errMsg,
+    })
+
+    await db
+      .update(schema.webhookEvents)
+      .set({
+        status: 'failed',
+        errorMessage: errMsg,
+      })
+      .where(eq(schema.webhookEvents.id, job.webhookEventId))
+
+    throw error
+  }
+}

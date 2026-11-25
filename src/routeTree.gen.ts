@@ -20,6 +20,7 @@ import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as StoreSlugRouteImport } from './routes/store.$slug'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiWebhooksWhatsappRouteImport } from './routes/api/webhooks/whatsapp'
 import { Route as StoreSlugIndexRouteImport } from './routes/store.$slug.index'
 import { Route as StoreSlugCatalogRouteImport } from './routes/store.$slug.catalog'
 import { Route as StoreSlugDeliveryRouteImport } from './routes/store.$slug.delivery'
@@ -82,6 +83,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWebhooksWhatsappRoute = ApiWebhooksWhatsappRouteImport.update({
+  id: '/api/webhooks/whatsapp',
+  path: '/api/webhooks/whatsapp',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StoreSlugIndexRoute = StoreSlugIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -125,6 +131,7 @@ export interface FileRoutesByFullPath {
   '/store/$slug': typeof StoreSlugRouteWithChildren
   '/admin/': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
   '/store/$slug/catalog': typeof StoreSlugCatalogRoute
   '/store/$slug/delivery': typeof StoreSlugDeliveryRoute
   '/store/$slug/developers': typeof StoreSlugDevelopersRoute
@@ -142,6 +149,7 @@ export interface FileRoutesByTo {
   '/invite/$token': typeof InviteTokenRoute
   '/admin': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
   '/store/$slug/catalog': typeof StoreSlugCatalogRoute
   '/store/$slug/delivery': typeof StoreSlugDeliveryRoute
   '/store/$slug/developers': typeof StoreSlugDevelopersRoute
@@ -162,6 +170,7 @@ export interface FileRoutesById {
   '/store/$slug': typeof StoreSlugRouteWithChildren
   '/admin/': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
   '/store/$slug/catalog': typeof StoreSlugCatalogRoute
   '/store/$slug/delivery': typeof StoreSlugDeliveryRoute
   '/store/$slug/developers': typeof StoreSlugDevelopersRoute
@@ -183,6 +192,7 @@ export interface FileRouteTypes {
     | '/store/$slug'
     | '/admin/'
     | '/api/auth/$'
+    | '/api/webhooks/whatsapp'
     | '/store/$slug/catalog'
     | '/store/$slug/delivery'
     | '/store/$slug/developers'
@@ -200,6 +210,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/admin'
     | '/api/auth/$'
+    | '/api/webhooks/whatsapp'
     | '/store/$slug/catalog'
     | '/store/$slug/delivery'
     | '/store/$slug/developers'
@@ -219,6 +230,7 @@ export interface FileRouteTypes {
     | '/store/$slug'
     | '/admin/'
     | '/api/auth/$'
+    | '/api/webhooks/whatsapp'
     | '/store/$slug/catalog'
     | '/store/$slug/delivery'
     | '/store/$slug/developers'
@@ -236,6 +248,7 @@ export interface RootRouteChildren {
   InviteTokenRoute: typeof InviteTokenRoute
   StoreSlugRoute: typeof StoreSlugRouteWithChildren
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiWebhooksWhatsappRoute: typeof ApiWebhooksWhatsappRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -315,6 +328,13 @@ declare module '@tanstack/react-router' {
       path: '/api/auth/$'
       fullPath: '/api/auth/$'
       preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/webhooks/whatsapp': {
+      id: '/api/webhooks/whatsapp'
+      path: '/api/webhooks/whatsapp'
+      fullPath: '/api/webhooks/whatsapp'
+      preLoaderRoute: typeof ApiWebhooksWhatsappRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/store/$slug/': {
@@ -407,6 +427,7 @@ const rootRouteChildren: RootRouteChildren = {
   InviteTokenRoute: InviteTokenRoute,
   StoreSlugRoute: StoreSlugRouteWithChildren,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiWebhooksWhatsappRoute: ApiWebhooksWhatsappRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
