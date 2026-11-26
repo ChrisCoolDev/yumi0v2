@@ -1,90 +1,227 @@
-import type { Database } from '@/db'
-import { schema } from '@/db'
-import type {
-  InteractiveButton,
-  InteractiveListSection,
-  ParsedWhatsAppMessage,
+import { and, eq } from 'drizzle-orm'
+import { schema, type Database } from '@/db'
+import type { AppEnv } from '@/lib/env'
+import { logger } from '@/lib/logger'
+import { transcribeWhatsAppAudio } from '../providers/ai'
+import {
+  downloadMedia,
+  type ParsedWhatsAppMessage,
+  type WhatsAppCredentials,
 } from '../providers/whatsapp'
 import type { ResolvedWhatsAppTenant } from '../whatsapp-tenant'
+import {
+  handleClientMessage,
+  loadSession,
+  saveSession,
+  type BotReply,
+} from './client-fsm'
+import { findDriverByPhone, handleDriverMessage } from './driver-commands'
+import { detectLanguage, t, type Lang } from './i18n'
+import { handleMerchantMessage, isMerchantOwner } from './merchant-commands'
 
-export type BotReply =
-  | string
-  | { type: 'buttons'; body: string; buttons: InteractiveButton[] }
-  | {
-      type: 'list'
-      body: string
-      buttonText: string
-      sections: InteractiveListSection[]
-    }
+export type { BotReply }
+
+async function saveConversationMessages(
+  db: Database,
+  merchantId: string,
+  customerPhone: string,
+  role: 'user' | 'assistant',
+  contents: string[],
+): Promise<void> {
+  const rows = contents
+    .map((c) => c.trim())
+    .filter(Boolean)
+    .map((content) => ({
+      merchantId,
+      customerPhone,
+      role,
+      content,
+    }))
+
+  if (rows.length === 0) return
+  await db.insert(schema.conversationMessages).values(rows)
+}
+
+function replyContents(replies: BotReply[]): string[] {
+  return replies.map((r) => (typeof r === 'string' ? r : r.body))
+}
 
 /**
- * Phase 4 conversational seam.
- * Persists customer & inbound/outbound messages and handles diagnostic commands (#id, #ping).
- * Phase 5 replaces the fallback branch with the full FSM + AI SDK (Gemma 4 / Gemini + Whisper).
+ * Full multi-tenant Phase 5 conversational handler:
+ * audio transcription (Whisper), bilingual language detection, strict E.164 role routing
+ * (merchant / driver / customer), and stateless DB-backed FSM + AI SDK tool calling.
  */
 export async function handleIncomingBotMessage(params: {
   db: Database
   tenant: ResolvedWhatsAppTenant
+  creds: WhatsAppCredentials
   message: ParsedWhatsAppMessage
+  appEnv: AppEnv
+  aiBinding?: Ai
 }): Promise<BotReply[]> {
-  const { db, tenant, message } = params
+  const { db, tenant, creds, message, appEnv, aiBinding } = params
   const merchantId = tenant.merchant.id
   const customerPhone = message.from
 
-  // Upsert customer record scoped to merchant
-  await db
-    .insert(schema.customers)
-    .values({
+  // 1. Upsert customer while preserving existing language preference
+  const [existingCustomer] = await db
+    .select({
+      id: schema.customers.id,
+      language: schema.customers.language,
+    })
+    .from(schema.customers)
+    .where(
+      and(
+        eq(schema.customers.merchantId, merchantId),
+        eq(schema.customers.phone, customerPhone),
+      ),
+    )
+    .limit(1)
+
+  let lang: Lang =
+    existingCustomer?.language === 'en'
+      ? 'en'
+      : existingCustomer?.language === 'fr'
+        ? 'fr'
+        : tenant.merchant.language
+
+  if (existingCustomer) {
+    await db
+      .update(schema.customers)
+      .set({ pushName: message.pushName, updatedAt: new Date() })
+      .where(eq(schema.customers.id, existingCustomer.id))
+  } else {
+    await db.insert(schema.customers).values({
       merchantId,
       phone: customerPhone,
       pushName: message.pushName,
-      language: tenant.merchant.language,
-    })
-    .onConflictDoUpdate({
-      target: [schema.customers.merchantId, schema.customers.phone],
-      set: {
-        pushName: message.pushName,
-        updatedAt: new Date(),
-      },
-    })
-
-  const text = message.text.trim()
-  if (text) {
-    await db.insert(schema.conversationMessages).values({
-      merchantId,
-      customerPhone,
-      role: 'user',
-      content: text,
+      language: lang,
     })
   }
 
-  const lower = text.toLowerCase()
+  // 2. Resolve text content (handling audio transcription, images, unsupported media)
+  let resolvedText = message.text.trim()
+
+  if (message.type === 'audio' && message.audio?.id) {
+    try {
+      const audioBytes = await downloadMedia(creds, message.audio.id)
+      const transcript = await transcribeWhatsAppAudio({
+        aiBinding,
+        audioBytes,
+        gatewayId: appEnv.CF_AI_GATEWAY_ID || undefined,
+      })
+      if (!transcript) {
+        const replies: BotReply[] = [t(lang, 'audioNotUnderstood')]
+        await saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies))
+        return replies
+      }
+      resolvedText = transcript
+    } catch (error) {
+      logger.warn('Audio download/transcription failed', {
+        merchantId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      const replies: BotReply[] = [t(lang, 'audioNotUnderstood')]
+      await saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies))
+      return replies
+    }
+  } else if (message.type === 'image' && !resolvedText) {
+    const replies: BotReply[] = [t(lang, 'imageNoCaption')]
+    await saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies))
+    return replies
+  } else if (message.type === 'unsupported' && !resolvedText) {
+    const replies: BotReply[] = [t(lang, 'unsupportedMessage')]
+    await saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies))
+    return replies
+  }
+
+  // 3. Detect & persist customer language updates on clear lexical signals
+  const detectedLang = detectLanguage(resolvedText, lang)
+  if (detectedLang !== lang) {
+    lang = detectedLang
+    await db
+      .update(schema.customers)
+      .set({ language: lang, updatedAt: new Date() })
+      .where(
+        and(
+          eq(schema.customers.merchantId, merchantId),
+          eq(schema.customers.phone, customerPhone),
+        ),
+      )
+  }
+
+  // 4. Persist inbound message
+  if (resolvedText) {
+    await saveConversationMessages(db, merchantId, customerPhone, 'user', [resolvedText])
+  }
+
+  // 5. Strict E.164 role routing
+  const session = await loadSession(db, merchantId, customerPhone)
+  const lower = resolvedText.toLowerCase()
   let replies: BotReply[]
 
-  if (lower === '#id' || lower === '#me') {
-    replies = [`Ton identifiant WhatsApp :\n*${customerPhone}*`]
-  } else if (lower === '#ping') {
-    replies = [`OK — ${tenant.merchant.name} (/${tenant.merchant.slug})`]
+  if (isMerchantOwner(customerPhone, tenant.merchant.ownerPhone)) {
+    if (lower === '#merchant' || lower === '#marchand' || lower === '#admin') {
+      await saveSession(db, merchantId, customerPhone, {
+        step: session.step,
+        greeted: session.greeted,
+        data: { ...session.data, merchantClientMode: false },
+      })
+      replies = [t(lang, 'merchantModeRestored', { merchant: tenant.merchant.name })]
+      await saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies))
+      return replies
+    }
+
+    if (!session.data.merchantClientMode) {
+      const merchantResult = await handleMerchantMessage({
+        db,
+        tenant,
+        creds,
+        text: resolvedText,
+        lang,
+      })
+
+      if (merchantResult.enterClientMode) {
+        await saveSession(db, merchantId, customerPhone, {
+          step: 'idle',
+          greeted: false,
+          data: { ...session.data, merchantClientMode: true },
+        })
+      }
+
+      replies = merchantResult.replies
+      await saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies))
+      return replies
+    }
   } else {
-    replies =
-      tenant.merchant.language === 'en'
-        ? [
-            `Hi ${message.pushName}! Your message to *${tenant.merchant.name}* was received safely. The AI ordering assistant is coming online in the next phase.`,
-          ]
-        : [
-            `Bonjour ${message.pushName} ! Ton message pour *${tenant.merchant.name}* a bien ete recu. L'assistant de commande IA sera active a l'etape suivante.`,
-          ]
+    const driver = findDriverByPhone(customerPhone, tenant.drivers)
+    if (driver) {
+      replies = await handleDriverMessage({
+        db,
+        tenant,
+        creds,
+        driver,
+        text: resolvedText,
+        lang,
+      })
+      await saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies))
+      return replies
+    }
   }
 
-  for (const r of replies) {
-    const content = typeof r === 'string' ? r : r.body
-    await db.insert(schema.conversationMessages).values({
-      merchantId,
-      customerPhone,
-      role: 'assistant',
-      content,
-    })
-  }
+  // 6. Customer (or owner testing in #client mode)
+  replies = await handleClientMessage({
+    db,
+    tenant,
+    creds,
+    message,
+    text: resolvedText,
+    session,
+    lang,
+    aiBinding,
+    appEnv,
+  })
 
+  await saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies))
   return replies
 }

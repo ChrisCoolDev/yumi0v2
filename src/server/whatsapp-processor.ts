@@ -54,7 +54,10 @@ export async function processWhatsAppJob(
     const replies = await handleIncomingBotMessage({
       db,
       tenant,
+      creds,
       message: job.message,
+      appEnv,
+      aiBinding: envObj.AI as Ai | undefined,
     })
 
     for (let i = 0; i < replies.length; i++) {
