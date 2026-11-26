@@ -16,7 +16,11 @@ export function normalizePhone(
   const candidate =
     defaultCountry === 'CM' && /^0[62]\d{7,8}$/.test(cleaned) ? cleaned.slice(1) : cleaned
 
-  const parsed = parsePhoneNumberFromString(candidate, defaultCountry)
+  let parsed = parsePhoneNumberFromString(candidate, defaultCountry)
+  if ((!parsed || !parsed.isValid()) && /^[1-9]\d{9,14}$/.test(cleaned)) {
+    parsed = parsePhoneNumberFromString(`+${cleaned}`)
+  }
+
   if (!parsed || !parsed.isValid()) {
     return null
   }

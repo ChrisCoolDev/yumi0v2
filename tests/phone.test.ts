@@ -23,4 +23,10 @@ describe('phone utilities', () => {
     expect(phonesEqual('237650123456', '237650123457')).toBe(false)
     expect(phonesEqual('237650123456', '650123')).toBe(false)
   })
+
+  it('supports international E.164 digits without leading + (e.g. Meta webhook senders)', () => {
+    expect(normalizePhone('905058995101')).toBe('905058995101')
+    expect(phonesEqual('905058995101', '+90 505 899 51 01')).toBe(true)
+    expect(normalizePhone('77001122')).toBeNull()
+  })
 })
