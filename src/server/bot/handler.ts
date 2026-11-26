@@ -58,8 +58,9 @@ export async function handleIncomingBotMessage(params: {
   message: ParsedWhatsAppMessage
   appEnv: AppEnv
   aiBinding?: Ai
+  paymentWorkflow?: Workflow
 }): Promise<BotReply[]> {
-  const { db, tenant, creds, message, appEnv, aiBinding } = params
+  const { db, tenant, creds, message, appEnv, aiBinding, paymentWorkflow } = params
   const merchantId = tenant.merchant.id
   const customerPhone = message.from
 
@@ -220,6 +221,7 @@ export async function handleIncomingBotMessage(params: {
     lang,
     aiBinding,
     appEnv,
+    paymentWorkflow,
   })
 
   await saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies))

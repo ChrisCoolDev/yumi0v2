@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import { env } from 'cloudflare:workers'
-import { and, asc, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { createDb, schema } from '@/db'
 import { encryptSecret } from '@/lib/crypto'
@@ -18,6 +18,9 @@ import {
   validateWhatsAppToken,
 } from '@/lib/validators'
 import { requireMerchantAccess } from './auth-guards'
+import { notifyClientText, notifyDriverAssigned } from './bot/notifications'
+import { resolveTenantByMerchantId } from './payments/settlement'
+import type { WhatsAppCredentials } from './providers/whatsapp'
 import { seedDefaultCatalogAndZones } from './seed-merchant'
 
 function getEnvAndDb() {
@@ -174,10 +177,16 @@ export const getStoreOverviewFn = createServerFn({ method: 'GET' })
         drivers: driversCount,
         orders: {
           all: totalOrders,
-          paid: statusCountMap.get('paid') ?? 0,
+          paid:
+            (statusCountMap.get('paid') ?? 0) +
+            (statusCountMap.get('ready') ?? 0) +
+            (statusCountMap.get('delivering') ?? 0) +
+            (statusCountMap.get('delivered') ?? 0),
           awaitingPayment: statusCountMap.get('awaiting_payment') ?? 0,
-          cashOnDelivery: statusCountMap.get('cash_on_delivery') ?? 0,
-          failed: statusCountMap.get('payment_failed') ?? 0,
+          cashOnDelivery:
+            (statusCountMap.get('confirmed') ?? 0) + (statusCountMap.get('cash_on_delivery') ?? 0),
+          failed:
+            (statusCountMap.get('payment_failed') ?? 0) + (statusCountMap.get('cancelled') ?? 0),
         },
       },
       readiness: {
@@ -808,4 +817,442 @@ export const getStoreWebhookEventsFn = createServerFn({ method: 'GET' })
         createdAt: row.createdAt.toISOString(),
       })),
     }
+  })
+
+async function buildWhatsAppContextForMerchant(
+  db: ReturnType<typeof createDb>,
+  merchantId: string,
+  appEnv: ReturnType<typeof parseEnv>,
+) {
+  if (!appEnv.APP_ENCRYPTION_KEY) return null
+  const tenant = await resolveTenantByMerchantId(db, merchantId, appEnv.APP_ENCRYPTION_KEY)
+  if (!tenant) return null
+
+  const creds: WhatsAppCredentials = {
+    phoneNumberId: tenant.whatsapp.phoneNumberId,
+    accessToken: tenant.whatsapp.accessToken,
+    apiVersion: appEnv.WHATSAPP_API_VERSION,
+  }
+  return { tenant, creds }
+}
+
+export const getStoreOrdersFn = createServerFn({ method: 'GET' })
+  .validator((input: unknown) => slugInputSchema.parse(input))
+  .handler(async ({ data }) => {
+    const { merchant } = await requireMerchantAccess(getRequestHeaders(), data.slug)
+    const { db } = getEnvAndDb()
+
+    const [ordersList, activeDrivers] = await Promise.all([
+      db
+        .select()
+        .from(schema.orders)
+        .where(eq(schema.orders.merchantId, merchant.id))
+        .orderBy(desc(schema.orders.createdAt))
+        .limit(150),
+      db
+        .select({
+          id: schema.merchantDrivers.id,
+          name: schema.merchantDrivers.name,
+          phone: schema.merchantDrivers.phone,
+        })
+        .from(schema.merchantDrivers)
+        .where(
+          and(
+            eq(schema.merchantDrivers.merchantId, merchant.id),
+            eq(schema.merchantDrivers.status, 'active'),
+          ),
+        )
+        .orderBy(asc(schema.merchantDrivers.name)),
+    ])
+
+    const orderIds = ordersList.map((o) => o.id)
+    const [itemsRows, deliveryRows, paymentRows] =
+      orderIds.length > 0
+        ? await Promise.all([
+            db
+              .select()
+              .from(schema.orderItems)
+              .where(inArray(schema.orderItems.orderId, orderIds)),
+            db
+              .select()
+              .from(schema.deliveries)
+              .where(eq(schema.deliveries.merchantId, merchant.id)),
+            db
+              .select()
+              .from(schema.payments)
+              .where(eq(schema.payments.merchantId, merchant.id)),
+          ])
+        : [[], [], []]
+
+    const itemsByOrder = new Map<
+      string,
+      Array<{
+        id: string
+        productNumber: number
+        name: string
+        unitPrice: number
+        quantity: number
+        subtotal: number
+      }>
+    >()
+    for (const item of itemsRows) {
+      const list = itemsByOrder.get(item.orderId) ?? []
+      list.push({
+        id: item.id,
+        productNumber: item.productNumber,
+        name: item.name,
+        unitPrice: item.unitPrice,
+        quantity: item.quantity,
+        subtotal: item.subtotal,
+      })
+      itemsByOrder.set(item.orderId, list)
+    }
+
+    const deliveryByOrderId = new Map<string, (typeof deliveryRows)[number]>()
+    const deliveryByOrderNum = new Map<string, (typeof deliveryRows)[number]>()
+    for (const d of deliveryRows) {
+      if (d.orderId) deliveryByOrderId.set(d.orderId, d)
+      deliveryByOrderNum.set(d.orderNumber, d)
+    }
+
+    const paymentByOrderId = new Map<string, (typeof paymentRows)[number]>()
+    for (const p of paymentRows) {
+      if (p.orderId) paymentByOrderId.set(p.orderId, p)
+    }
+
+    const orders = ordersList.map((o) => {
+      const delivery = deliveryByOrderId.get(o.id) ?? deliveryByOrderNum.get(o.orderNumber)
+      const payment = paymentByOrderId.get(o.id)
+      return {
+        id: o.id,
+        orderNumber: o.orderNumber,
+        customerPhone: o.customerPhone,
+        customerName: o.customerName ?? 'Client',
+        customerPaymentPhone: o.customerPaymentPhone,
+        customerAddress: o.customerAddress,
+        collectionMode: o.collectionMode,
+        status: o.status,
+        paymentMethod: o.paymentMethod ?? 'cash',
+        paymentReference: o.paymentReference,
+        paymentStatus: payment?.status ?? null,
+        deliveryFee: o.deliveryFee,
+        subtotal: o.subtotal,
+        total: o.total,
+        isTest: o.isTest,
+        paidAt: o.paidAt ? o.paidAt.toISOString() : null,
+        createdAt: o.createdAt.toISOString(),
+        delivery: delivery
+          ? {
+              id: delivery.id,
+              status: delivery.status,
+              driverName: delivery.driverName,
+              driverPhone: delivery.driverPhone,
+            }
+          : null,
+        items: itemsByOrder.get(o.id) ?? [],
+      }
+    })
+
+    const kpi = {
+      all: orders.length,
+      paid: orders.filter((o) => o.status === 'paid' || Boolean(o.paidAt)).length,
+      awaitingPayment: orders.filter((o) => o.status === 'awaiting_payment').length,
+      cash: orders.filter((o) => o.paymentMethod === 'cash' && o.status !== 'cancelled').length,
+      inProgressOrDelivered: orders.filter(
+        (o) =>
+          o.status === 'ready' || o.status === 'delivering' || o.status === 'delivered',
+      ).length,
+      failedOrCancelled: orders.filter(
+        (o) => o.status === 'payment_failed' || o.status === 'cancelled',
+      ).length,
+    }
+
+    return {
+      merchant: {
+        id: merchant.id,
+        slug: merchant.slug,
+        name: merchant.name,
+        currency: merchant.currency,
+        testMode: merchant.testMode,
+      },
+      drivers: activeDrivers,
+      kpi,
+      orders,
+    }
+  })
+
+const orderActionSchema = z.object({
+  slug: z.string().min(1),
+  orderId: z.string().uuid(),
+})
+
+export const markStoreOrderReadyFn = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => orderActionSchema.parse(input))
+  .handler(async ({ data }) => {
+    const { merchant } = await requireMerchantAccess(getRequestHeaders(), data.slug)
+    const { appEnv, db } = getEnvAndDb()
+
+    const [order] = await db
+      .select()
+      .from(schema.orders)
+      .where(and(eq(schema.orders.id, data.orderId), eq(schema.orders.merchantId, merchant.id)))
+      .limit(1)
+
+    if (!order) throw new Error('Commande introuvable.')
+    if (order.status === 'cancelled' || order.status === 'delivered') {
+      throw new Error('Action impossible pour ce statut de commande.')
+    }
+
+    await db
+      .update(schema.orders)
+      .set({ status: 'ready', updatedAt: new Date() })
+      .where(eq(schema.orders.id, order.id))
+
+    const waCtx = await buildWhatsAppContextForMerchant(db, merchant.id, appEnv)
+    const autoDriver =
+      order.collectionMode === 'delivery' && waCtx && waCtx.tenant.drivers.length > 0
+        ? waCtx.tenant.drivers[0]
+        : null
+
+    const [existingDelivery] = await db
+      .select()
+      .from(schema.deliveries)
+      .where(
+        and(
+          eq(schema.deliveries.merchantId, merchant.id),
+          eq(schema.deliveries.orderNumber, order.orderNumber),
+        ),
+      )
+      .limit(1)
+
+    let deliveryRecord = existingDelivery
+    if (existingDelivery) {
+      const shouldAssign = Boolean(autoDriver && !existingDelivery.driverPhone)
+      const [updated] = await db
+        .update(schema.deliveries)
+        .set({
+          status: 'ready',
+          ...(shouldAssign && autoDriver
+            ? { driverName: autoDriver.name, driverPhone: autoDriver.phone }
+            : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.deliveries.id, existingDelivery.id))
+        .returning()
+      deliveryRecord = updated ?? existingDelivery
+    } else {
+      const orderItems = await db
+        .select()
+        .from(schema.orderItems)
+        .where(eq(schema.orderItems.orderId, order.id))
+      const [created] = await db
+        .insert(schema.deliveries)
+        .values({
+          merchantId: merchant.id,
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          clientPhone: order.customerPhone,
+          clientName: order.customerName,
+          address: order.customerAddress,
+          items: orderItems.map((i) => ({
+            productNumber: i.productNumber,
+            name: i.name,
+            unitPrice: i.unitPrice,
+            quantity: i.quantity,
+          })),
+          deliveryFee: order.deliveryFee,
+          total: order.total,
+          paymentMethod: order.paymentMethod,
+          status: 'ready',
+          driverName: autoDriver?.name ?? null,
+          driverPhone: autoDriver?.phone ?? null,
+        })
+        .returning()
+      deliveryRecord = created
+    }
+
+    if (waCtx) {
+      await notifyClientText(
+        waCtx.creds,
+        order.customerPhone,
+        order.collectionMode === 'pickup'
+          ? `✅ Votre commande *${order.orderNumber}* chez *${merchant.name}* est prête pour le retrait !`
+          : `✅ Votre commande *${order.orderNumber}* chez *${merchant.name}* est prête et va être remise au livreur !`,
+      )
+
+      if (deliveryRecord && deliveryRecord.driverPhone && autoDriver && !existingDelivery?.driverPhone) {
+        await notifyDriverAssigned(waCtx.creds, deliveryRecord.driverPhone, waCtx.tenant, deliveryRecord)
+      }
+    }
+
+    return { success: true }
+  })
+
+export const assignStoreOrderDriverFn = createServerFn({ method: 'POST' })
+  .validator((input: unknown) =>
+    orderActionSchema.extend({ driverId: z.string().uuid() }).parse(input),
+  )
+  .handler(async ({ data }) => {
+    const { merchant } = await requireMerchantAccess(getRequestHeaders(), data.slug)
+    const { appEnv, db } = getEnvAndDb()
+
+    const [[order], [driver]] = await Promise.all([
+      db
+        .select()
+        .from(schema.orders)
+        .where(and(eq(schema.orders.id, data.orderId), eq(schema.orders.merchantId, merchant.id)))
+        .limit(1),
+      db
+        .select()
+        .from(schema.merchantDrivers)
+        .where(
+          and(
+            eq(schema.merchantDrivers.id, data.driverId),
+            eq(schema.merchantDrivers.merchantId, merchant.id),
+          ),
+        )
+        .limit(1),
+    ])
+
+    if (!order) throw new Error('Commande introuvable.')
+    if (!driver) throw new Error('Livreur introuvable.')
+
+    const [existingDelivery] = await db
+      .select()
+      .from(schema.deliveries)
+      .where(
+        and(
+          eq(schema.deliveries.merchantId, merchant.id),
+          eq(schema.deliveries.orderNumber, order.orderNumber),
+        ),
+      )
+      .limit(1)
+
+    let deliveryRecord = existingDelivery
+    if (existingDelivery) {
+      const [updated] = await db
+        .update(schema.deliveries)
+        .set({
+          driverName: driver.name,
+          driverPhone: driver.phone,
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.deliveries.id, existingDelivery.id))
+        .returning()
+      deliveryRecord = updated ?? existingDelivery
+    } else {
+      const orderItems = await db
+        .select()
+        .from(schema.orderItems)
+        .where(eq(schema.orderItems.orderId, order.id))
+      const [created] = await db
+        .insert(schema.deliveries)
+        .values({
+          merchantId: merchant.id,
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          clientPhone: order.customerPhone,
+          clientName: order.customerName,
+          address: order.customerAddress,
+          items: orderItems.map((i) => ({
+            productNumber: i.productNumber,
+            name: i.name,
+            unitPrice: i.unitPrice,
+            quantity: i.quantity,
+          })),
+          deliveryFee: order.deliveryFee,
+          total: order.total,
+          paymentMethod: order.paymentMethod,
+          status: order.status === 'ready' ? 'ready' : 'preparing',
+          driverName: driver.name,
+          driverPhone: driver.phone,
+        })
+        .returning()
+      deliveryRecord = created
+    }
+
+    const waCtx = await buildWhatsAppContextForMerchant(db, merchant.id, appEnv)
+    if (waCtx && deliveryRecord) {
+      await Promise.all([
+        notifyDriverAssigned(waCtx.creds, driver.phone, waCtx.tenant, deliveryRecord),
+        notifyClientText(
+          waCtx.creds,
+          order.customerPhone,
+          `🛵 Le livreur *${driver.name}* a été assigné à votre commande *${order.orderNumber}*.`,
+        ),
+      ])
+    }
+
+    return { success: true }
+  })
+
+export const markStoreOrderDeliveredFn = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => orderActionSchema.parse(input))
+  .handler(async ({ data }) => {
+    const { merchant } = await requireMerchantAccess(getRequestHeaders(), data.slug)
+    const { appEnv, db } = getEnvAndDb()
+
+    const [order] = await db
+      .update(schema.orders)
+      .set({ status: 'delivered', updatedAt: new Date() })
+      .where(and(eq(schema.orders.id, data.orderId), eq(schema.orders.merchantId, merchant.id)))
+      .returning()
+
+    if (!order) throw new Error('Commande introuvable.')
+
+    await db
+      .update(schema.deliveries)
+      .set({ status: 'delivered', updatedAt: new Date() })
+      .where(
+        and(
+          eq(schema.deliveries.merchantId, merchant.id),
+          eq(schema.deliveries.orderNumber, order.orderNumber),
+        ),
+      )
+
+    const waCtx = await buildWhatsAppContextForMerchant(db, merchant.id, appEnv)
+    if (waCtx) {
+      await notifyClientText(
+        waCtx.creds,
+        order.customerPhone,
+        `🎉 Merci ! Votre commande *${order.orderNumber}* chez *${merchant.name}* est livrée.`,
+      )
+    }
+
+    return { success: true }
+  })
+
+export const cancelStoreOrderFn = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => orderActionSchema.parse(input))
+  .handler(async ({ data }) => {
+    const { merchant } = await requireMerchantAccess(getRequestHeaders(), data.slug)
+    const { db } = getEnvAndDb()
+
+    const [order] = await db
+      .select()
+      .from(schema.orders)
+      .where(and(eq(schema.orders.id, data.orderId), eq(schema.orders.merchantId, merchant.id)))
+      .limit(1)
+
+    if (!order) throw new Error('Commande introuvable.')
+    if (order.status === 'delivered') {
+      throw new Error("Impossible d'annuler une commande déjà livrée.")
+    }
+
+    await db
+      .update(schema.orders)
+      .set({ status: 'cancelled', updatedAt: new Date() })
+      .where(eq(schema.orders.id, order.id))
+
+    await db
+      .update(schema.deliveries)
+      .set({ status: 'cancelled', updatedAt: new Date() })
+      .where(
+        and(
+          eq(schema.deliveries.merchantId, merchant.id),
+          eq(schema.deliveries.orderNumber, order.orderNumber),
+        ),
+      )
+
+    return { success: true }
   })

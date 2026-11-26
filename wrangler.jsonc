@@ -21,6 +21,13 @@
       "new_sqlite_classes": ["ConversationDO"]
     }
   ],
+  "workflows": [
+    {
+      "name": "payment-verification",
+      "binding": "PAYMENT_WORKFLOW",
+      "class_name": "PaymentVerificationWorkflow"
+    }
+  ],
   "queues": {
     "producers": [
       {

@@ -20,12 +20,14 @@ import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as StoreSlugRouteImport } from './routes/store.$slug'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiWebhooksNotchpayRouteImport } from './routes/api/webhooks/notchpay'
 import { Route as ApiWebhooksWhatsappRouteImport } from './routes/api/webhooks/whatsapp'
 import { Route as StoreSlugIndexRouteImport } from './routes/store.$slug.index'
 import { Route as StoreSlugCatalogRouteImport } from './routes/store.$slug.catalog'
 import { Route as StoreSlugDeliveryRouteImport } from './routes/store.$slug.delivery'
 import { Route as StoreSlugDevelopersRouteImport } from './routes/store.$slug.developers'
 import { Route as StoreSlugOnboardingRouteImport } from './routes/store.$slug.onboarding'
+import { Route as StoreSlugOrdersRouteImport } from './routes/store.$slug.orders'
 import { Route as StoreSlugSettingsRouteImport } from './routes/store.$slug.settings'
 
 const IndexRoute = IndexRouteImport.update({
@@ -83,6 +85,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWebhooksNotchpayRoute = ApiWebhooksNotchpayRouteImport.update({
+  id: '/api/webhooks/notchpay',
+  path: '/api/webhooks/notchpay',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiWebhooksWhatsappRoute = ApiWebhooksWhatsappRouteImport.update({
   id: '/api/webhooks/whatsapp',
   path: '/api/webhooks/whatsapp',
@@ -113,6 +120,11 @@ const StoreSlugOnboardingRoute = StoreSlugOnboardingRouteImport.update({
   path: '/onboarding',
   getParentRoute: () => StoreSlugRoute,
 } as any)
+const StoreSlugOrdersRoute = StoreSlugOrdersRouteImport.update({
+  id: '/orders',
+  path: '/orders',
+  getParentRoute: () => StoreSlugRoute,
+} as any)
 const StoreSlugSettingsRoute = StoreSlugSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -131,11 +143,13 @@ export interface FileRoutesByFullPath {
   '/store/$slug': typeof StoreSlugRouteWithChildren
   '/admin/': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/webhooks/notchpay': typeof ApiWebhooksNotchpayRoute
   '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
   '/store/$slug/catalog': typeof StoreSlugCatalogRoute
   '/store/$slug/delivery': typeof StoreSlugDeliveryRoute
   '/store/$slug/developers': typeof StoreSlugDevelopersRoute
   '/store/$slug/onboarding': typeof StoreSlugOnboardingRoute
+  '/store/$slug/orders': typeof StoreSlugOrdersRoute
   '/store/$slug/settings': typeof StoreSlugSettingsRoute
   '/store/$slug/': typeof StoreSlugIndexRoute
 }
@@ -149,11 +163,13 @@ export interface FileRoutesByTo {
   '/invite/$token': typeof InviteTokenRoute
   '/admin': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/webhooks/notchpay': typeof ApiWebhooksNotchpayRoute
   '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
   '/store/$slug/catalog': typeof StoreSlugCatalogRoute
   '/store/$slug/delivery': typeof StoreSlugDeliveryRoute
   '/store/$slug/developers': typeof StoreSlugDevelopersRoute
   '/store/$slug/onboarding': typeof StoreSlugOnboardingRoute
+  '/store/$slug/orders': typeof StoreSlugOrdersRoute
   '/store/$slug/settings': typeof StoreSlugSettingsRoute
   '/store/$slug': typeof StoreSlugIndexRoute
 }
@@ -170,11 +186,13 @@ export interface FileRoutesById {
   '/store/$slug': typeof StoreSlugRouteWithChildren
   '/admin/': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/webhooks/notchpay': typeof ApiWebhooksNotchpayRoute
   '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
   '/store/$slug/catalog': typeof StoreSlugCatalogRoute
   '/store/$slug/delivery': typeof StoreSlugDeliveryRoute
   '/store/$slug/developers': typeof StoreSlugDevelopersRoute
   '/store/$slug/onboarding': typeof StoreSlugOnboardingRoute
+  '/store/$slug/orders': typeof StoreSlugOrdersRoute
   '/store/$slug/settings': typeof StoreSlugSettingsRoute
   '/store/$slug/': typeof StoreSlugIndexRoute
 }
@@ -192,11 +210,13 @@ export interface FileRouteTypes {
     | '/store/$slug'
     | '/admin/'
     | '/api/auth/$'
+    | '/api/webhooks/notchpay'
     | '/api/webhooks/whatsapp'
     | '/store/$slug/catalog'
     | '/store/$slug/delivery'
     | '/store/$slug/developers'
     | '/store/$slug/onboarding'
+    | '/store/$slug/orders'
     | '/store/$slug/settings'
     | '/store/$slug/'
   fileRoutesByTo: FileRoutesByTo
@@ -210,11 +230,13 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/admin'
     | '/api/auth/$'
+    | '/api/webhooks/notchpay'
     | '/api/webhooks/whatsapp'
     | '/store/$slug/catalog'
     | '/store/$slug/delivery'
     | '/store/$slug/developers'
     | '/store/$slug/onboarding'
+    | '/store/$slug/orders'
     | '/store/$slug/settings'
     | '/store/$slug'
   id:
@@ -230,11 +252,13 @@ export interface FileRouteTypes {
     | '/store/$slug'
     | '/admin/'
     | '/api/auth/$'
+    | '/api/webhooks/notchpay'
     | '/api/webhooks/whatsapp'
     | '/store/$slug/catalog'
     | '/store/$slug/delivery'
     | '/store/$slug/developers'
     | '/store/$slug/onboarding'
+    | '/store/$slug/orders'
     | '/store/$slug/settings'
     | '/store/$slug/'
   fileRoutesById: FileRoutesById
@@ -248,6 +272,7 @@ export interface RootRouteChildren {
   InviteTokenRoute: typeof InviteTokenRoute
   StoreSlugRoute: typeof StoreSlugRouteWithChildren
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiWebhooksNotchpayRoute: typeof ApiWebhooksNotchpayRoute
   ApiWebhooksWhatsappRoute: typeof ApiWebhooksWhatsappRoute
 }
 
@@ -330,6 +355,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/webhooks/notchpay': {
+      id: '/api/webhooks/notchpay'
+      path: '/api/webhooks/notchpay'
+      fullPath: '/api/webhooks/notchpay'
+      preLoaderRoute: typeof ApiWebhooksNotchpayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/webhooks/whatsapp': {
       id: '/api/webhooks/whatsapp'
       path: '/api/webhooks/whatsapp'
@@ -372,6 +404,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StoreSlugOnboardingRouteImport
       parentRoute: typeof StoreSlugRoute
     }
+    '/store/$slug/orders': {
+      id: '/store/$slug/orders'
+      path: '/orders'
+      fullPath: '/store/$slug/orders'
+      preLoaderRoute: typeof StoreSlugOrdersRouteImport
+      parentRoute: typeof StoreSlugRoute
+    }
     '/store/$slug/settings': {
       id: '/store/$slug/settings'
       path: '/settings'
@@ -401,6 +440,7 @@ interface StoreSlugRouteChildren {
   StoreSlugDeliveryRoute: typeof StoreSlugDeliveryRoute
   StoreSlugDevelopersRoute: typeof StoreSlugDevelopersRoute
   StoreSlugOnboardingRoute: typeof StoreSlugOnboardingRoute
+  StoreSlugOrdersRoute: typeof StoreSlugOrdersRoute
   StoreSlugSettingsRoute: typeof StoreSlugSettingsRoute
   StoreSlugIndexRoute: typeof StoreSlugIndexRoute
 }
@@ -410,6 +450,7 @@ const StoreSlugRouteChildren: StoreSlugRouteChildren = {
   StoreSlugDeliveryRoute: StoreSlugDeliveryRoute,
   StoreSlugDevelopersRoute: StoreSlugDevelopersRoute,
   StoreSlugOnboardingRoute: StoreSlugOnboardingRoute,
+  StoreSlugOrdersRoute: StoreSlugOrdersRoute,
   StoreSlugSettingsRoute: StoreSlugSettingsRoute,
   StoreSlugIndexRoute: StoreSlugIndexRoute,
 }
@@ -427,6 +468,7 @@ const rootRouteChildren: RootRouteChildren = {
   InviteTokenRoute: InviteTokenRoute,
   StoreSlugRoute: StoreSlugRouteWithChildren,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiWebhooksNotchpayRoute: ApiWebhooksNotchpayRoute,
   ApiWebhooksWhatsappRoute: ApiWebhooksWhatsappRoute,
 }
 export const routeTree = rootRouteImport

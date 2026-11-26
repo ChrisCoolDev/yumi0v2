@@ -31,10 +31,22 @@ function StoreHomePage() {
 
   const filteredOrders = React.useMemo(() => {
     if (activeTab === 'all') return recentOrders
-    if (activeTab === 'paid') return recentOrders.filter((o) => o.status === 'paid')
+    if (activeTab === 'paid') {
+      return recentOrders.filter((o) =>
+        ['paid', 'ready', 'delivering', 'delivered'].includes(o.status),
+      )
+    }
     if (activeTab === 'awaiting') return recentOrders.filter((o) => o.status === 'awaiting_payment')
-    if (activeTab === 'cod') return recentOrders.filter((o) => o.status === 'cash_on_delivery')
-    if (activeTab === 'failed') return recentOrders.filter((o) => o.status === 'payment_failed')
+    if (activeTab === 'cod') {
+      return recentOrders.filter(
+        (o) => o.status === 'confirmed' || o.status === 'cash_on_delivery',
+      )
+    }
+    if (activeTab === 'failed') {
+      return recentOrders.filter((o) =>
+        ['payment_failed', 'cancelled'].includes(o.status),
+      )
+    }
     return recentOrders
   }, [recentOrders, activeTab])
 
@@ -64,9 +76,11 @@ function StoreHomePage() {
       render: (row) => (
         <Badge
           variant={
-            row.status === 'paid' || row.status === 'cash_on_delivery'
+            ['paid', 'delivered', 'confirmed', 'ready', 'delivering', 'cash_on_delivery'].includes(
+              row.status,
+            )
               ? 'success'
-              : row.status === 'payment_failed'
+              : row.status === 'payment_failed' || row.status === 'cancelled'
                 ? 'danger'
                 : 'warning'
           }
@@ -152,11 +166,18 @@ function StoreHomePage() {
           </p>
         </div>
 
-        <Link to="/store/$slug/onboarding" params={{ slug }}>
-          <Button variant="primary" size="sm" icon={<ArrowRight className="h-3.5 w-3.5" />}>
-            {readiness.hasNotchPay ? 'Verification onboarding' : 'Finaliser configuration'}
-          </Button>
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link to="/store/$slug/orders" params={{ slug }}>
+            <Button variant="secondary" size="sm">
+              Voir les commandes
+            </Button>
+          </Link>
+          <Link to="/store/$slug/onboarding" params={{ slug }}>
+            <Button variant="primary" size="sm" icon={<ArrowRight className="h-3.5 w-3.5" />}>
+              {readiness.hasNotchPay ? 'Verification onboarding' : 'Finaliser configuration'}
+            </Button>
+          </Link>
+        </div>
       </div>
 
       {missingSetup && (

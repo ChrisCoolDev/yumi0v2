@@ -333,8 +333,21 @@ async function advanceAfterPaymentMethod(params: {
   session: ConversationSessionState
   method: 'mtn' | 'orange' | 'cash'
   lang: Lang
+  appEnv: AppEnv
+  paymentWorkflow?: Workflow
 }): Promise<BotReply[]> {
-  const { db, tenant, creds, customerPhone, customerName, session, method, lang } = params
+  const {
+    db,
+    tenant,
+    creds,
+    customerPhone,
+    customerName,
+    session,
+    method,
+    lang,
+    appEnv,
+    paymentWorkflow,
+  } = params
   const nextData: SessionData = { ...session.data, paymentMethod: method }
 
   if (method === 'mtn' || method === 'orange') {
@@ -356,6 +369,8 @@ async function advanceAfterPaymentMethod(params: {
     customerName,
     data: nextData,
     lang,
+    appEnv,
+    paymentWorkflow,
   })
 }
 
@@ -367,8 +382,11 @@ async function advanceToDeliveryOrFinalize(params: {
   customerName: string
   data: SessionData
   lang: Lang
+  appEnv: AppEnv
+  paymentWorkflow?: Workflow
 }): Promise<BotReply[]> {
-  const { db, tenant, creds, customerPhone, customerName, data, lang } = params
+  const { db, tenant, creds, customerPhone, customerName, data, lang, appEnv, paymentWorkflow } =
+    params
   const mode = data.collectionMode ?? 'delivery'
 
   if (mode === 'pickup') {
@@ -380,6 +398,8 @@ async function advanceToDeliveryOrFinalize(params: {
       customerName,
       data: { ...data, deliveryFee: 0 },
       lang,
+      appEnv,
+      paymentWorkflow,
     })
   }
 
@@ -392,6 +412,8 @@ async function advanceToDeliveryOrFinalize(params: {
       customerName,
       data,
       lang,
+      appEnv,
+      paymentWorkflow,
     })
   }
 
@@ -430,8 +452,11 @@ async function finalizeCheckout(params: {
   customerName: string
   data: SessionData
   lang: Lang
+  appEnv: AppEnv
+  paymentWorkflow?: Workflow
 }): Promise<BotReply[]> {
-  const { db, tenant, creds, customerPhone, customerName, data, lang } = params
+  const { db, tenant, creds, customerPhone, customerName, data, lang, appEnv, paymentWorkflow } =
+    params
   const collectionMode = data.collectionMode ?? 'delivery'
   const paymentMethod = data.paymentMethod ?? 'cash'
   const deliveryFee = collectionMode === 'delivery' ? (data.deliveryFee ?? 0) : 0
@@ -476,20 +501,12 @@ async function finalizeCheckout(params: {
     ]
   }
 
-  await saveSession(db, tenant.merchant.id, customerPhone, {
-    step: 'awaiting_payment_confirmation',
-    greeted: true,
-    data: {
-      ...(data.merchantClientMode ? { merchantClientMode: true } : {}),
-      pendingOrderId: created.order.id,
-      pendingOrderNumber: created.order.orderNumber,
-      paymentMethod,
-      paymentPhone: data.paymentPhone ?? customerPhone,
-    },
-  })
-
   const hookResult = await initiateMobileMoneyCheckout({
+    db,
+    appEnv,
+    paymentWorkflow,
     merchantId: tenant.merchant.id,
+    merchantName: tenant.merchant.name,
     orderId: created.order.id,
     orderNumber: created.order.orderNumber,
     total: created.order.total,
@@ -499,6 +516,26 @@ async function finalizeCheckout(params: {
     customerPhone,
     lang,
   })
+
+  if (hookResult.initiated) {
+    await saveSession(db, tenant.merchant.id, customerPhone, {
+      step: 'awaiting_payment_confirmation',
+      greeted: true,
+      data: {
+        ...(data.merchantClientMode ? { merchantClientMode: true } : {}),
+        pendingOrderId: created.order.id,
+        pendingOrderNumber: created.order.orderNumber,
+        paymentMethod,
+        paymentPhone: data.paymentPhone ?? customerPhone,
+      },
+    })
+  } else {
+    await saveSession(db, tenant.merchant.id, customerPhone, {
+      step: 'idle',
+      greeted: false,
+      data: data.merchantClientMode ? { merchantClientMode: true } : {},
+    })
+  }
 
   return [invoice, hookResult.message]
 }
@@ -628,8 +665,20 @@ export async function handleClientMessage(params: {
   lang: Lang
   aiBinding?: Ai
   appEnv: AppEnv
+  paymentWorkflow?: Workflow
 }): Promise<BotReply[]> {
-  const { db, tenant, creds, message, text, session, lang, aiBinding, appEnv } = params
+  const {
+    db,
+    tenant,
+    creds,
+    message,
+    text,
+    session,
+    lang,
+    aiBinding,
+    appEnv,
+    paymentWorkflow,
+  } = params
   const merchantId = tenant.merchant.id
   const customerPhone = message.from
   const trimmed = text.trim()
@@ -709,6 +758,8 @@ export async function handleClientMessage(params: {
         customerName: message.pushName,
         data: nextData,
         lang,
+        appEnv,
+        paymentWorkflow,
       })
     }
   }
@@ -941,6 +992,8 @@ export async function handleClientMessage(params: {
           session,
           method: paymentPrompt.singleMethod,
           lang,
+          appEnv,
+          paymentWorkflow,
         })
       }
 
@@ -1015,6 +1068,8 @@ export async function handleClientMessage(params: {
       session,
       method,
       lang,
+      appEnv,
+      paymentWorkflow,
     })
   }
 
@@ -1048,6 +1103,8 @@ export async function handleClientMessage(params: {
       customerName: message.pushName,
       data: { ...session.data, paymentPhone: normalized },
       lang,
+      appEnv,
+      paymentWorkflow,
     })
   }
 
@@ -1145,6 +1202,8 @@ export async function handleClientMessage(params: {
       customerName: message.pushName,
       data: { ...session.data, address: trimmed },
       lang,
+      appEnv,
+      paymentWorkflow,
     })
   }
 

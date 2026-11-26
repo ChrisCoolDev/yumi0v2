@@ -3,6 +3,7 @@ import { logger } from '@/lib/logger'
 import type { WhatsAppQueueJob } from '@/server/queue-types'
 
 export { ConversationDO } from '@/server/durable-objects/conversation-do'
+export { PaymentVerificationWorkflow } from '@/server/workflows/payment-verification'
 
 export default {
   async fetch(request: Request): Promise<Response> {

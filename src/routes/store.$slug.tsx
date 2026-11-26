@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Home,
   MapPin,
+  Receipt,
   Settings,
   Terminal,
 } from 'lucide-react'
@@ -54,6 +55,7 @@ function StoreLayout() {
 
   const primaryNav: NavItem[] = [
     { label: 'Accueil', to: '/store/$slug', params: { slug }, icon: Home, exact: true },
+    { label: 'Commandes', to: '/store/$slug/orders', params: { slug }, icon: Receipt },
     { label: 'Onboarding', to: '/store/$slug/onboarding', params: { slug }, icon: CheckCircle2 },
     { label: 'Catalogue', to: '/store/$slug/catalog', params: { slug }, icon: BookOpen },
     { label: 'Zones & Livreurs', to: '/store/$slug/delivery', params: { slug }, icon: MapPin },

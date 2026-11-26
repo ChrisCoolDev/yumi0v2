@@ -58,6 +58,7 @@ export async function processWhatsAppJob(
       message: job.message,
       appEnv,
       aiBinding: envObj.AI as Ai | undefined,
+      paymentWorkflow: envObj.PAYMENT_WORKFLOW as Workflow | undefined,
     })
 
     for (let i = 0; i < replies.length; i++) {
