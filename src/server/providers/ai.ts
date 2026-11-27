@@ -87,8 +87,8 @@ async function transcribeWithWorkersAi(params: {
   return (fallbackRes?.text ?? '').trim()
 }
 
-const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash'
-const GEMINI_FALLBACK_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite']
+const DEFAULT_GEMINI_MODEL = 'gemini-flash-lite-latest'
+const GEMINI_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash']
 
 export function getGeminiModelCascade(primaryModel?: string): string[] {
   const candidates = [primaryModel?.trim() || DEFAULT_GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS]
@@ -111,7 +111,7 @@ async function transcribeWithGemini(
         model: google(candidateModel),
         temperature: 0,
         maxOutputTokens: 256,
-        maxRetries: 1,
+        maxRetries: 0,
         messages: [
           {
             role: 'user',
@@ -462,7 +462,7 @@ async function runGeminiOrderingAgent(params: {
         messages: params.history.map((m) => ({ role: m.role, content: m.content })),
         temperature: 0.3,
         maxOutputTokens: 512,
-        maxRetries: 1,
+        maxRetries: 0,
         stopWhen: stepCountIs(4),
         tools,
       })
@@ -590,7 +590,7 @@ export async function classifyUnexpectedInput(params: {
               messages: [{ role: 'user', content: trimmed }],
               temperature: 0,
               maxOutputTokens: 16,
-              maxRetries: 1,
+              maxRetries: 0,
             })
             raw = res.text
             break
