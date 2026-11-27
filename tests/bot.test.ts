@@ -7,7 +7,11 @@ import {
   isMerchantOwner,
   parseMerchantCommand,
 } from '@/server/bot/merchant-commands'
-import { stripControlTokens, uint8ArrayToBase64 } from '@/server/providers/ai'
+import {
+  stripControlTokens,
+  transcribeWhatsAppAudio,
+  uint8ArrayToBase64,
+} from '@/server/providers/ai'
 
 describe('bot i18n helpers', () => {
   it('formats prices with dynamic merchant currency', () => {
@@ -59,6 +63,29 @@ describe('AI provider pure helpers', () => {
     const large = new Uint8Array(20_000)
     for (let i = 0; i < large.length; i++) large[i] = i % 256
     expect(uint8ArrayToBase64(large)).toBe(Buffer.from(large).toString('base64'))
+  })
+
+  it('falls back to @cf/openai/whisper when whisper-large-v3-turbo errors', async () => {
+    const calls: Array<{ model: string; input: unknown }> = []
+    const mockAi = {
+      run: async (model: string, input: unknown) => {
+        calls.push({ model, input })
+        if (model === '@cf/openai/whisper-large-v3-turbo') {
+          throw new Error('internal error')
+        }
+        return { text: ' Je veux deux poulets DG ' }
+      },
+    } as unknown as Ai
+
+    const bytes = new Uint8Array([1, 2, 3, 4])
+    const text = await transcribeWhatsAppAudio({ aiBinding: mockAi, audioBytes: bytes })
+
+    expect(text).toBe('Je veux deux poulets DG')
+    expect(calls.map((c) => c.model)).toEqual([
+      '@cf/openai/whisper-large-v3-turbo',
+      '@cf/openai/whisper',
+    ])
+    expect(calls[1]?.input).toEqual({ audio: [1, 2, 3, 4] })
   })
 })
 

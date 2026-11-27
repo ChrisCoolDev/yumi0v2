@@ -52,7 +52,8 @@ export function stripControlTokens(text: string): string {
 }
 
 /**
- * Transcribes a WhatsApp voice note using Cloudflare Workers AI Whisper Large v3 Turbo.
+ * Transcribes a WhatsApp voice note using Cloudflare Workers AI Whisper Large v3 Turbo
+ * with automatic fallback to `@cf/openai/whisper` if turbo returns an error or empty output.
  */
 export async function transcribeWhatsAppAudio(params: {
   aiBinding?: Ai
@@ -66,18 +67,32 @@ export async function transcribeWhatsAppAudio(params: {
   const base64Audio = uint8ArrayToBase64(params.audioBytes)
   const options = params.gatewayId ? { gateway: { id: params.gatewayId } } : undefined
 
-  const result = await params.aiBinding.run(
-    '@cf/openai/whisper-large-v3-turbo',
+  try {
+    const turboRes = await params.aiBinding.run(
+      '@cf/openai/whisper-large-v3-turbo',
+      {
+        audio: base64Audio,
+        task: 'transcribe',
+      },
+      options,
+    )
+    const turboText = (turboRes?.text ?? '').trim()
+    if (turboText) return turboText
+  } catch (error) {
+    logger.warn('whisper-large-v3-turbo failed, falling back to @cf/openai/whisper', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+
+  const fallbackRes = await params.aiBinding.run(
+    '@cf/openai/whisper',
     {
-      audio: base64Audio,
-      task: 'transcribe',
-      vad_filter: true,
-      condition_on_previous_text: false,
+      audio: Array.from(params.audioBytes),
     },
     options,
   )
 
-  return (result?.text ?? '').trim()
+  return (fallbackRes?.text ?? '').trim()
 }
 
 function getProviderOrder(appEnv: AppEnv, aiBinding?: Ai): Array<'workers-ai' | 'gemini'> {
