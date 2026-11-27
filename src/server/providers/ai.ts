@@ -51,19 +51,11 @@ export function stripControlTokens(text: string): string {
     .trim()
 }
 
-/**
- * Transcribes a WhatsApp voice note using Cloudflare Workers AI Whisper Large v3 Turbo
- * with automatic fallback to `@cf/openai/whisper` if turbo returns an error or empty output.
- */
-export async function transcribeWhatsAppAudio(params: {
-  aiBinding?: Ai
+async function transcribeWithWorkersAi(params: {
+  aiBinding: Ai
   audioBytes: Uint8Array
   gatewayId?: string
 }): Promise<string> {
-  if (!params.aiBinding) {
-    throw new Error('Workers AI binding unavailable for audio transcription')
-  }
-
   const base64Audio = uint8ArrayToBase64(params.audioBytes)
   const options = params.gatewayId ? { gateway: { id: params.gatewayId } } : undefined
 
@@ -93,6 +85,90 @@ export async function transcribeWhatsAppAudio(params: {
   )
 
   return (fallbackRes?.text ?? '').trim()
+}
+
+async function transcribeWithGemini(
+  apiKey: string,
+  audioBytes: Uint8Array,
+  mimeType?: string,
+): Promise<string> {
+  const google = createGoogleGenerativeAI({ apiKey })
+  const cleanMime = (mimeType?.split(';')[0] ?? 'audio/ogg').trim() || 'audio/ogg'
+
+  const result = await generateText({
+    model: google('gemini-2.5-flash'),
+    temperature: 0,
+    maxOutputTokens: 256,
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: 'Transcribe this voice message verbatim in its original language (French or English). Output ONLY the transcription text with no commentary or quotes.',
+          },
+          {
+            type: 'file',
+            data: audioBytes,
+            mediaType: cleanMime,
+          },
+        ],
+      },
+    ],
+  })
+
+  return stripControlTokens(result.text)
+}
+
+/**
+ * Transcribes a WhatsApp voice note using Workers AI (Whisper) and/or Gemini 2.5 Flash
+ * with primary/fallback routing based on `appEnv?.AI_PRIMARY_PROVIDER`.
+ */
+export async function transcribeWhatsAppAudio(params: {
+  aiBinding?: Ai
+  appEnv?: AppEnv
+  audioBytes: Uint8Array
+  mimeType?: string
+  gatewayId?: string
+}): Promise<string> {
+  const hasWorkersAi = Boolean(params.aiBinding)
+  const geminiKey = params.appEnv?.GOOGLE_GENERATIVE_AI_API_KEY?.trim() || ''
+  const order: Array<'workers-ai' | 'gemini'> =
+    params.appEnv?.AI_PRIMARY_PROVIDER === 'gemini'
+      ? ['gemini', 'workers-ai']
+      : ['workers-ai', 'gemini']
+
+  const available = order.filter((p) => (p === 'workers-ai' ? hasWorkersAi : Boolean(geminiKey)))
+  if (available.length === 0) {
+    throw new Error('No AI provider available for audio transcription')
+  }
+
+  let lastError: unknown = null
+
+  for (const provider of available) {
+    try {
+      if (provider === 'gemini' && geminiKey) {
+        const text = await transcribeWithGemini(geminiKey, params.audioBytes, params.mimeType)
+        if (text) return text
+      } else if (provider === 'workers-ai' && params.aiBinding) {
+        const text = await transcribeWithWorkersAi({
+          aiBinding: params.aiBinding,
+          audioBytes: params.audioBytes,
+          gatewayId: params.gatewayId,
+        })
+        if (text) return text
+      }
+    } catch (error) {
+      lastError = error
+      logger.warn('Audio transcription provider failed, trying fallback if available', {
+        provider,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
+  if (lastError) throw lastError
+  return ''
 }
 
 function getProviderOrder(appEnv: AppEnv, aiBinding?: Ai): Array<'workers-ai' | 'gemini'> {

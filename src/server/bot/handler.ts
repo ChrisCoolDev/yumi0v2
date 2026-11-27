@@ -108,7 +108,9 @@ export async function handleIncomingBotMessage(params: {
       const audioBytes = await downloadMedia(creds, message.audio.id)
       const transcript = await transcribeWhatsAppAudio({
         aiBinding,
+        appEnv,
         audioBytes,
+        mimeType: message.audio.mimeType,
         gatewayId: appEnv.CF_AI_GATEWAY_ID || undefined,
       })
       if (!transcript) {

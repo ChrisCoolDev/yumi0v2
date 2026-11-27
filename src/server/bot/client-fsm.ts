@@ -243,6 +243,29 @@ function buildOrderingSystemPrompt(params: {
     .join('\n')
 }
 
+export function matchPaymentMethodChoice(
+  choice: string,
+  trimmed: string,
+  enabledMethods: { mtn: boolean; orange: boolean; cash: boolean },
+): 'mtn' | 'orange' | 'cash' | null {
+  if (enabledMethods.orange && (choice === 'btn_orange' || /\b(?:orange|om)\b/i.test(trimmed))) {
+    return 'orange'
+  }
+  if (
+    enabledMethods.mtn &&
+    (choice === 'btn_mtn' || /\b(?:mtn|momo|mcn|mobile\s*money)\b/i.test(trimmed))
+  ) {
+    return 'mtn'
+  }
+  if (
+    enabledMethods.cash &&
+    (choice === 'btn_cash' || /\b(?:cash|espece|espèce|espece?s|esp[èe]ces|liquide|livraison)\b/i.test(trimmed))
+  ) {
+    return 'cash'
+  }
+  return null
+}
+
 function buildPaymentMethodReply(
   tenant: ResolvedWhatsAppTenant,
   lang: Lang,
@@ -1026,22 +1049,7 @@ export async function handleClientMessage(params: {
   // 6. Payment method step
   if (session.step === 'awaiting_payment_method') {
     const choice = message.buttonReply?.id ?? lower
-    const { enabledMethods } = tenant.paymentConfig
-    let method: 'mtn' | 'orange' | 'cash' | null = null
-
-    if (enabledMethods.mtn && (choice === 'btn_mtn' || /\b(?:mtn|momo)\b/i.test(trimmed))) {
-      method = 'mtn'
-    } else if (
-      enabledMethods.orange &&
-      (choice === 'btn_orange' || /\b(?:orange|om)\b/i.test(trimmed))
-    ) {
-      method = 'orange'
-    } else if (
-      enabledMethods.cash &&
-      (choice === 'btn_cash' || /\b(?:cash|espece|espèce|liquide|livraison)\b/i.test(trimmed))
-    ) {
-      method = 'cash'
-    }
+    const method = matchPaymentMethodChoice(choice, trimmed, tenant.paymentConfig.enabledMethods)
 
     if (!method) {
       const intent = await classifyUnexpectedInput({

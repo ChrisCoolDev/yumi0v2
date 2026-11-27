@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { clampQuantity, formatCartText, formatInvoiceSummary } from '@/server/bot/cart'
+import { matchPaymentMethodChoice } from '@/server/bot/client-fsm'
 import { findDriverByPhone, parseDriverCommand } from '@/server/bot/driver-commands'
 import { detectLanguage, formatPrice, isRandomMessage } from '@/server/bot/i18n'
 import {
@@ -185,5 +186,20 @@ describe('cart formatting and quantity bounds', () => {
     expect(invoiceEn).toContain('Chicken DG')
     expect(invoiceEn).toContain('10 000 XAF')
     expect(invoiceEn).toContain('MTN MoMo')
+  })
+
+  it('matches spoken payment methods including Whisper MCN/Mobile Money transcripts', () => {
+    const allEnabled = { mtn: true, orange: true, cash: true }
+    expect(
+      matchPaymentMethodChoice(
+        'comme moyen de paiement, je veux mcn mobile money.',
+        'Comme moyen de paiement, je veux MCN Mobile Money.',
+        allEnabled,
+      ),
+    ).toBe('mtn')
+    expect(
+      matchPaymentMethodChoice('je paie par orange money', 'Je paie par Orange Money', allEnabled),
+    ).toBe('orange')
+    expect(matchPaymentMethodChoice('en espèces', 'En espèces', allEnabled)).toBe('cash')
   })
 })
