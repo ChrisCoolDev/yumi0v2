@@ -88,6 +88,12 @@ async function transcribeWithWorkersAi(params: {
 }
 
 const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash'
+const GEMINI_FALLBACK_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite']
+
+export function getGeminiModelCascade(primaryModel?: string): string[] {
+  const candidates = [primaryModel?.trim() || DEFAULT_GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS]
+  return Array.from(new Set(candidates))
+}
 
 async function transcribeWithGemini(
   apiKey: string,
@@ -97,30 +103,44 @@ async function transcribeWithGemini(
 ): Promise<string> {
   const google = createGoogleGenerativeAI({ apiKey })
   const cleanMime = (mimeType?.split(';')[0] ?? 'audio/ogg').trim() || 'audio/ogg'
+  let lastError: unknown = null
 
-  const result = await generateText({
-    model: google(modelId || DEFAULT_GEMINI_MODEL),
-    temperature: 0,
-    maxOutputTokens: 256,
-    messages: [
-      {
-        role: 'user',
-        content: [
+  for (const candidateModel of getGeminiModelCascade(modelId)) {
+    try {
+      const result = await generateText({
+        model: google(candidateModel),
+        temperature: 0,
+        maxOutputTokens: 256,
+        maxRetries: 1,
+        messages: [
           {
-            type: 'text',
-            text: 'Transcribe this voice message verbatim in its original language (French or English). Output ONLY the transcription text with no commentary or quotes.',
-          },
-          {
-            type: 'file',
-            data: audioBytes,
-            mediaType: cleanMime,
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: 'Transcribe this voice message verbatim in its original language (French or English). Output ONLY the transcription text with no commentary or quotes.',
+              },
+              {
+                type: 'file',
+                data: audioBytes,
+                mediaType: cleanMime,
+              },
+            ],
           },
         ],
-      },
-    ],
-  })
+      })
+      const cleaned = stripControlTokens(result.text)
+      if (cleaned) return cleaned
+    } catch (error) {
+      lastError = error
+      logger.warn('Gemini audio model failed, trying next model in cascade', {
+        model: candidateModel,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
 
-  return stripControlTokens(result.text)
+  throw lastError instanceof Error ? lastError : new Error('All Gemini audio models failed')
 }
 
 /**
@@ -401,47 +421,62 @@ async function runGeminiOrderingAgent(params: {
 }): Promise<string> {
   const google = createGoogleGenerativeAI({ apiKey: params.apiKey })
   const { callbacks } = params
+  let lastError: unknown = null
 
-  const result = await generateText({
-    model: google(params.modelId || DEFAULT_GEMINI_MODEL),
-    system: params.systemPrompt,
-    messages: params.history.map((m) => ({ role: m.role, content: m.content })),
-    temperature: 0.3,
-    maxOutputTokens: 512,
-    stopWhen: stepCountIs(4),
-    tools: {
-      add_to_cart: tool({
-        description:
-          'Add a product from the menu to the customer cart by product number and quantity.',
-        inputSchema: addToCartInputSchema,
-        execute: async ({ productNumber, quantity }) =>
-          callbacks.addToCart(productNumber, quantity),
-      }),
-      remove_from_cart: tool({
-        description: 'Remove a product from the customer cart by product number.',
-        inputSchema: removeFromCartInputSchema,
-        execute: async ({ productNumber }) => callbacks.removeFromCart(productNumber),
-      }),
-      show_menu: tool({
-        description: 'Send the formatted product catalog menu to the customer.',
-        inputSchema: emptyToolInputSchema,
-        execute: async () => callbacks.showMenu(),
-      }),
-      proceed_to_checkout: tool({
-        description:
-          'Start checkout and show the order confirmation summary when the customer wants to confirm/pay.',
-        inputSchema: emptyToolInputSchema,
-        execute: async () => callbacks.proceedToCheckout(),
-      }),
-      cancel_cart: tool({
-        description: 'Empty the customer cart and reset the current order.',
-        inputSchema: emptyToolInputSchema,
-        execute: async () => callbacks.cancelCart(),
-      }),
-    },
-  })
+  const tools = {
+    add_to_cart: tool({
+      description:
+        'Add a product from the menu to the customer cart by product number and quantity.',
+      inputSchema: addToCartInputSchema,
+      execute: async ({ productNumber, quantity }) =>
+        callbacks.addToCart(productNumber, quantity),
+    }),
+    remove_from_cart: tool({
+      description: 'Remove a product from the customer cart by product number.',
+      inputSchema: removeFromCartInputSchema,
+      execute: async ({ productNumber }) => callbacks.removeFromCart(productNumber),
+    }),
+    show_menu: tool({
+      description: 'Send the formatted product catalog menu to the customer.',
+      inputSchema: emptyToolInputSchema,
+      execute: async () => callbacks.showMenu(),
+    }),
+    proceed_to_checkout: tool({
+      description:
+        'Start checkout and show the order confirmation summary when the customer wants to confirm/pay.',
+      inputSchema: emptyToolInputSchema,
+      execute: async () => callbacks.proceedToCheckout(),
+    }),
+    cancel_cart: tool({
+      description: 'Empty the customer cart and reset the current order.',
+      inputSchema: emptyToolInputSchema,
+      execute: async () => callbacks.cancelCart(),
+    }),
+  }
 
-  return stripControlTokens(result.text)
+  for (const candidateModel of getGeminiModelCascade(params.modelId)) {
+    try {
+      const result = await generateText({
+        model: google(candidateModel),
+        system: params.systemPrompt,
+        messages: params.history.map((m) => ({ role: m.role, content: m.content })),
+        temperature: 0.3,
+        maxOutputTokens: 512,
+        maxRetries: 1,
+        stopWhen: stepCountIs(4),
+        tools,
+      })
+      return stripControlTokens(result.text)
+    } catch (error) {
+      lastError = error
+      logger.warn('Gemini ordering model failed, trying next model in cascade', {
+        model: candidateModel,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error('All Gemini ordering models failed')
 }
 
 /**
@@ -547,14 +582,25 @@ export async function classifyUnexpectedInput(params: {
         const google = createGoogleGenerativeAI({
           apiKey: params.appEnv.GOOGLE_GENERATIVE_AI_API_KEY,
         })
-        const res = await generateText({
-          model: google(params.appEnv.GEMINI_MODEL || DEFAULT_GEMINI_MODEL),
-          system: systemPrompt,
-          messages: [{ role: 'user', content: trimmed }],
-          temperature: 0,
-          maxOutputTokens: 16,
-        })
-        raw = res.text
+        for (const candidateModel of getGeminiModelCascade(params.appEnv.GEMINI_MODEL)) {
+          try {
+            const res = await generateText({
+              model: google(candidateModel),
+              system: systemPrompt,
+              messages: [{ role: 'user', content: trimmed }],
+              temperature: 0,
+              maxOutputTokens: 16,
+              maxRetries: 1,
+            })
+            raw = res.text
+            break
+          } catch (modelErr) {
+            logger.warn('Gemini intent classifier model failed, trying next model', {
+              model: candidateModel,
+              error: modelErr instanceof Error ? modelErr.message : String(modelErr),
+            })
+          }
+        }
       }
 
       const normalized = stripControlTokens(raw).toUpperCase()
