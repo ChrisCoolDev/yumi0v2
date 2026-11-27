@@ -10,6 +10,7 @@ const envSchema = z.object({
   WHATSAPP_API_VERSION: z.string().optional().default('v22.0'),
   AI_PRIMARY_PROVIDER: z.enum(['workers-ai', 'gemini']).optional().default('workers-ai'),
   GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional().default(''),
+  GEMINI_MODEL: z.string().optional().default('gemini-3.8-flash'),
   CF_AI_GATEWAY_ID: z.string().optional().default(''),
 })
 

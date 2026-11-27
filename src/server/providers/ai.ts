@@ -87,8 +87,11 @@ async function transcribeWithWorkersAi(params: {
   return (fallbackRes?.text ?? '').trim()
 }
 
+const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash'
+
 async function transcribeWithGemini(
   apiKey: string,
+  modelId: string,
   audioBytes: Uint8Array,
   mimeType?: string,
 ): Promise<string> {
@@ -96,7 +99,7 @@ async function transcribeWithGemini(
   const cleanMime = (mimeType?.split(';')[0] ?? 'audio/ogg').trim() || 'audio/ogg'
 
   const result = await generateText({
-    model: google('gemini-2.5-flash'),
+    model: google(modelId || DEFAULT_GEMINI_MODEL),
     temperature: 0,
     maxOutputTokens: 256,
     messages: [
@@ -121,7 +124,7 @@ async function transcribeWithGemini(
 }
 
 /**
- * Transcribes a WhatsApp voice note using Workers AI (Whisper) and/or Gemini 2.5 Flash
+ * Transcribes a WhatsApp voice note using Workers AI (Whisper) and/or Gemini Flash
  * with primary/fallback routing based on `appEnv?.AI_PRIMARY_PROVIDER`.
  */
 export async function transcribeWhatsAppAudio(params: {
@@ -133,6 +136,7 @@ export async function transcribeWhatsAppAudio(params: {
 }): Promise<string> {
   const hasWorkersAi = Boolean(params.aiBinding)
   const geminiKey = params.appEnv?.GOOGLE_GENERATIVE_AI_API_KEY?.trim() || ''
+  const geminiModel = params.appEnv?.GEMINI_MODEL || DEFAULT_GEMINI_MODEL
   const order: Array<'workers-ai' | 'gemini'> =
     params.appEnv?.AI_PRIMARY_PROVIDER === 'gemini'
       ? ['gemini', 'workers-ai']
@@ -148,7 +152,12 @@ export async function transcribeWhatsAppAudio(params: {
   for (const provider of available) {
     try {
       if (provider === 'gemini' && geminiKey) {
-        const text = await transcribeWithGemini(geminiKey, params.audioBytes, params.mimeType)
+        const text = await transcribeWithGemini(
+          geminiKey,
+          geminiModel,
+          params.audioBytes,
+          params.mimeType,
+        )
         if (text) return text
       } else if (provider === 'workers-ai' && params.aiBinding) {
         const text = await transcribeWithWorkersAi({
@@ -385,6 +394,7 @@ async function runGemmaOrderingLoop(params: {
 
 async function runGeminiOrderingAgent(params: {
   apiKey: string
+  modelId: string
   systemPrompt: string
   history: Array<{ role: 'user' | 'assistant'; content: string }>
   callbacks: OrderingAgentCallbacks
@@ -393,7 +403,7 @@ async function runGeminiOrderingAgent(params: {
   const { callbacks } = params
 
   const result = await generateText({
-    model: google('gemini-2.5-flash'),
+    model: google(params.modelId || DEFAULT_GEMINI_MODEL),
     system: params.systemPrompt,
     messages: params.history.map((m) => ({ role: m.role, content: m.content })),
     temperature: 0.3,
@@ -466,6 +476,7 @@ export async function runOrderingAgent(params: {
       if (provider === 'gemini' && params.appEnv.GOOGLE_GENERATIVE_AI_API_KEY) {
         return await runGeminiOrderingAgent({
           apiKey: params.appEnv.GOOGLE_GENERATIVE_AI_API_KEY,
+          modelId: params.appEnv.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
           systemPrompt: params.systemPrompt,
           history: params.history,
           callbacks: params.callbacks,
@@ -537,7 +548,7 @@ export async function classifyUnexpectedInput(params: {
           apiKey: params.appEnv.GOOGLE_GENERATIVE_AI_API_KEY,
         })
         const res = await generateText({
-          model: google('gemini-2.5-flash'),
+          model: google(params.appEnv.GEMINI_MODEL || DEFAULT_GEMINI_MODEL),
           system: systemPrompt,
           messages: [{ role: 'user', content: trimmed }],
           temperature: 0,
