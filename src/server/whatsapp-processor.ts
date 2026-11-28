@@ -49,7 +49,7 @@ export async function processWhatsAppJob(
       apiVersion: appEnv.WHATSAPP_API_VERSION,
     }
 
-    await markAsRead(creds, job.message.messageId)
+    const markReadPromise = markAsRead(creds, job.message.messageId)
 
     const replies = await handleIncomingBotMessage({
       db,
@@ -78,17 +78,20 @@ export async function processWhatsAppJob(
       }
 
       if (i < replies.length - 1) {
-        await new Promise((r) => setTimeout(r, 300))
+        await new Promise((r) => setTimeout(r, 150))
       }
     }
 
-    await db
-      .update(schema.webhookEvents)
-      .set({
-        status: 'processed',
-        processedAt: new Date(),
-      })
-      .where(eq(schema.webhookEvents.id, job.webhookEventId))
+    await Promise.all([
+      markReadPromise,
+      db
+        .update(schema.webhookEvents)
+        .set({
+          status: 'processed',
+          processedAt: new Date(),
+        })
+        .where(eq(schema.webhookEvents.id, job.webhookEventId)),
+    ])
   } catch (error) {
     const errMsg = error instanceof Error ? error.message : String(error)
     logger.error('WhatsApp job failed', {

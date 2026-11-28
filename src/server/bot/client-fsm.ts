@@ -574,9 +574,11 @@ async function runAiOrderingTurn(params: {
   appEnv: AppEnv
 }): Promise<BotReply[]> {
   const { db, tenant, customerPhone, session, userText, lang, aiBinding, appEnv } = params
-  const catalog = await loadMerchantCatalog(db, tenant.merchant.id)
-  const cartBefore = await getCartWithItems(db, tenant.merchant.id, customerPhone)
-  const history = await loadRecentHistory(db, tenant.merchant.id, customerPhone)
+  const [catalog, cartBefore, history] = await Promise.all([
+    loadMerchantCatalog(db, tenant.merchant.id),
+    getCartWithItems(db, tenant.merchant.id, customerPhone),
+    loadRecentHistory(db, tenant.merchant.id, customerPhone),
+  ])
 
   const systemPrompt = buildOrderingSystemPrompt({
     tenant,

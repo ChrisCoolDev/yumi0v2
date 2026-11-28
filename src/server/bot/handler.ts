@@ -63,21 +63,35 @@ export async function handleIncomingBotMessage(params: {
   const { db, tenant, creds, message, appEnv, aiBinding, paymentWorkflow } = params
   const merchantId = tenant.merchant.id
   const customerPhone = message.from
+  const startedAt = Date.now()
+  let audioMs: number | undefined
 
-  // 1. Upsert customer while preserving existing language preference
-  const [existingCustomer] = await db
-    .select({
-      id: schema.customers.id,
-      language: schema.customers.language,
-    })
-    .from(schema.customers)
-    .where(
-      and(
-        eq(schema.customers.merchantId, merchantId),
-        eq(schema.customers.phone, customerPhone),
-      ),
-    )
-    .limit(1)
+  // 1. Fetch customer, session, and audio media (if voice note) in parallel
+  const [[existingCustomer], session, downloadedAudio] = await Promise.all([
+    db
+      .select({
+        id: schema.customers.id,
+        language: schema.customers.language,
+      })
+      .from(schema.customers)
+      .where(
+        and(
+          eq(schema.customers.merchantId, merchantId),
+          eq(schema.customers.phone, customerPhone),
+        ),
+      )
+      .limit(1),
+    loadSession(db, merchantId, customerPhone),
+    message.type === 'audio' && message.audio?.id
+      ? downloadMedia(creds, message.audio.id).catch((err) => {
+          logger.warn('Audio download failed', {
+            merchantId,
+            error: err instanceof Error ? err.message : String(err),
+          })
+          return null
+        })
+      : Promise.resolve(null),
+  ])
 
   let lang: Lang =
     existingCustomer?.language === 'en'
@@ -86,80 +100,98 @@ export async function handleIncomingBotMessage(params: {
         ? 'fr'
         : tenant.merchant.language
 
-  if (existingCustomer) {
-    await db
-      .update(schema.customers)
-      .set({ pushName: message.pushName, updatedAt: new Date() })
-      .where(eq(schema.customers.id, existingCustomer.id))
-  } else {
-    await db.insert(schema.customers).values({
-      merchantId,
-      phone: customerPhone,
-      pushName: message.pushName,
-      language: lang,
-    })
+  const ensureCustomerSynced = async (nextLang: Lang) => {
+    if (existingCustomer) {
+      await db
+        .update(schema.customers)
+        .set({
+          pushName: message.pushName,
+          ...(nextLang !== lang ? { language: nextLang } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.customers.id, existingCustomer.id))
+    } else {
+      await db.insert(schema.customers).values({
+        merchantId,
+        phone: customerPhone,
+        pushName: message.pushName,
+        language: nextLang,
+      })
+    }
   }
 
   // 2. Resolve text content (handling audio transcription, images, unsupported media)
   let resolvedText = message.text.trim()
 
   if (message.type === 'audio' && message.audio?.id) {
+    if (!downloadedAudio) {
+      const replies: BotReply[] = [t(lang, 'audioNotUnderstood')]
+      await Promise.all([
+        ensureCustomerSynced(lang),
+        saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies)),
+      ])
+      return replies
+    }
+
     try {
-      const audioBytes = await downloadMedia(creds, message.audio.id)
+      const audioStart = Date.now()
       const transcript = await transcribeWhatsAppAudio({
         aiBinding,
         appEnv,
-        audioBytes,
+        audioBytes: downloadedAudio,
         mimeType: message.audio.mimeType,
         gatewayId: appEnv.CF_AI_GATEWAY_ID || undefined,
       })
+      audioMs = Date.now() - audioStart
       if (!transcript) {
         const replies: BotReply[] = [t(lang, 'audioNotUnderstood')]
-        await saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies))
+        await Promise.all([
+          ensureCustomerSynced(lang),
+          saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies)),
+        ])
         return replies
       }
       resolvedText = transcript
     } catch (error) {
-      logger.warn('Audio download/transcription failed', {
+      logger.warn('Audio transcription failed', {
         merchantId,
         error: error instanceof Error ? error.message : String(error),
       })
       const replies: BotReply[] = [t(lang, 'audioNotUnderstood')]
-      await saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies))
+      await Promise.all([
+        ensureCustomerSynced(lang),
+        saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies)),
+      ])
       return replies
     }
   } else if (message.type === 'image' && !resolvedText) {
     const replies: BotReply[] = [t(lang, 'imageNoCaption')]
-    await saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies))
+    await Promise.all([
+      ensureCustomerSynced(lang),
+      saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies)),
+    ])
     return replies
   } else if (message.type === 'unsupported' && !resolvedText) {
     const replies: BotReply[] = [t(lang, 'unsupportedMessage')]
-    await saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies))
+    await Promise.all([
+      ensureCustomerSynced(lang),
+      saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies)),
+    ])
     return replies
   }
 
-  // 3. Detect & persist customer language updates on clear lexical signals
+  // 3. Detect customer language and sync customer + inbound message in parallel
   const detectedLang = detectLanguage(resolvedText, lang)
-  if (detectedLang !== lang) {
-    lang = detectedLang
-    await db
-      .update(schema.customers)
-      .set({ language: lang, updatedAt: new Date() })
-      .where(
-        and(
-          eq(schema.customers.merchantId, merchantId),
-          eq(schema.customers.phone, customerPhone),
-        ),
-      )
-  }
+  const finalLang = detectedLang
+  await Promise.all([
+    ensureCustomerSynced(finalLang),
+    resolvedText
+      ? saveConversationMessages(db, merchantId, customerPhone, 'user', [resolvedText])
+      : Promise.resolve(),
+  ])
+  lang = finalLang
 
-  // 4. Persist inbound message
-  if (resolvedText) {
-    await saveConversationMessages(db, merchantId, customerPhone, 'user', [resolvedText])
-  }
-
-  // 5. Strict E.164 role routing
-  const session = await loadSession(db, merchantId, customerPhone)
+  // 4. Strict E.164 role routing
   const lower = resolvedText.toLowerCase()
   let replies: BotReply[]
 
@@ -227,5 +259,13 @@ export async function handleIncomingBotMessage(params: {
   })
 
   await saveConversationMessages(db, merchantId, customerPhone, 'assistant', replyContents(replies))
+
+  logger.info('Bot message handled', {
+    merchantId,
+    messageType: message.type,
+    durationMs: Date.now() - startedAt,
+    ...(audioMs !== undefined ? { audioMs } : {}),
+  })
+
   return replies
 }
