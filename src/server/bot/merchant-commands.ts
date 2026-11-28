@@ -10,6 +10,10 @@ export type MerchantCommand =
   | { type: 'list' }
   | { type: 'ready'; orderRef: string }
   | { type: 'assign'; orderRef: string; driverQuery?: string }
+  | { type: 'stock_out'; productNumber: number }
+  | { type: 'stock_in'; productNumber: number }
+  | { type: 'store_close' }
+  | { type: 'store_open' }
   | { type: 'client_mode' }
   | { type: 'help' }
   | { type: 'unknown' }
@@ -75,6 +79,28 @@ export function parseMerchantCommand(text: string): MerchantCommand {
     }
   }
 
+  const stockOutMatch = trimmed.match(
+    /^(?:rupture|[eé]puis[eé]|out|soldout)\s+#?(\d{1,6})\b/i,
+  )
+  if (stockOutMatch?.[1]) {
+    return { type: 'stock_out', productNumber: Number.parseInt(stockOutMatch[1], 10) }
+  }
+
+  const stockInMatch = trimmed.match(
+    /^(?:dispo|disponible|retour|restock|available)\s+#?(\d{1,6})\b/i,
+  )
+  if (stockInMatch?.[1]) {
+    return { type: 'stock_in', productNumber: Number.parseInt(stockInMatch[1], 10) }
+  }
+
+  if (/^(?:ferm[eé]|fermer|close|closed)(?:\s|$)/i.test(trimmed)) {
+    return { type: 'store_close' }
+  }
+
+  if (/^(?:ouvert|ouvrir|open)(?:\s|$)/i.test(trimmed)) {
+    return { type: 'store_open' }
+  }
+
   return { type: 'unknown' }
 }
 
@@ -106,6 +132,8 @@ function merchantHelpText(lang: Lang): string {
       '• *list* — Active orders & drivers',
       '• *ready CMD-12* (or *ready 12*) — Mark order ready',
       '• *driver CMD-12 [name|number]* — Assign driver',
+      '• *out #3* / *available #3* — Mark product out/in stock',
+      '• *closed* / *open* — Close or reopen store immediately',
       '• *#client* — Switch to client test mode',
     ].join('\n')
   }
@@ -114,6 +142,8 @@ function merchantHelpText(lang: Lang): string {
     '• *liste* — Commandes actives & livreurs',
     '• *prêt CMD-12* (ou *prêt 12*) — Marquer commande prête',
     '• *livreur CMD-12 [nom|numéro]* — Assigner un livreur',
+    '• *rupture #3* / *dispo #3* — Mettre un plat en rupture ou dispo',
+    '• *fermé* / *ouvert* — Fermer ou rouvrir la boutique',
     '• *#client* — Tester le bot en tant que client',
   ].join('\n')
 }
@@ -137,6 +167,65 @@ export async function handleMerchantMessage(params: {
 
   if (cmd.type === 'help' || cmd.type === 'unknown') {
     return { replies: [merchantHelpText(lang)] }
+  }
+
+  if (cmd.type === 'stock_out' || cmd.type === 'stock_in') {
+    const nextActive = cmd.type === 'stock_in'
+    const [updatedProd] = await db
+      .update(schema.products)
+      .set({ isActive: nextActive, updatedAt: new Date() })
+      .where(
+        and(
+          eq(schema.products.merchantId, tenant.merchant.id),
+          eq(schema.products.productNumber, cmd.productNumber),
+        ),
+      )
+      .returning({
+        productNumber: schema.products.productNumber,
+        name: schema.products.name,
+      })
+
+    if (!updatedProd) {
+      return {
+        replies: [
+          lang === 'en'
+            ? `Product *#${cmd.productNumber}* not found in your catalog.`
+            : `Produit *#${cmd.productNumber}* introuvable dans votre catalogue.`,
+        ],
+      }
+    }
+
+    return {
+      replies: [
+        nextActive
+          ? lang === 'en'
+            ? `✅ *#${updatedProd.productNumber} ${updatedProd.name}* is back in stock and visible on the menu.`
+            : `✅ *#${updatedProd.productNumber} ${updatedProd.name}* remis disponible au menu.`
+          : lang === 'en'
+            ? `🚫 *#${updatedProd.productNumber} ${updatedProd.name}* marked out of stock (hidden from menu).`
+            : `🚫 *#${updatedProd.productNumber} ${updatedProd.name}* marqué en rupture (masqué du menu).`,
+      ],
+    }
+  }
+
+  if (cmd.type === 'store_close' || cmd.type === 'store_open') {
+    const nextOpen = cmd.type === 'store_open'
+    await db
+      .update(schema.merchants)
+      .set({ isOpen: nextOpen, updatedAt: new Date() })
+      .where(eq(schema.merchants.id, tenant.merchant.id))
+
+    return {
+      replies: [
+        nextOpen
+          ? lang === 'en'
+            ? `🟢 Store *${tenant.merchant.name}* is now OPEN for WhatsApp orders.`
+            : `🟢 Boutique *${tenant.merchant.name}* ouverte ! Les clients peuvent commander.`
+          : lang === 'en'
+            ? `🔒 Store *${tenant.merchant.name}* is temporarily CLOSED. Customers will be notified.`
+            : `🔒 Boutique *${tenant.merchant.name}* fermée temporairement. Les clients en seront informés.`,
+      ],
+    }
   }
 
   if (cmd.type === 'list') {

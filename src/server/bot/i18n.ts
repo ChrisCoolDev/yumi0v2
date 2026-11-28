@@ -170,6 +170,14 @@ const MESSAGES = {
     merchantModeRestored: 'Mode gérant restauré pour *{merchant}*. Tapez *aide* pour vos commandes.',
     cannotCancelConfirmed:
       'La commande *{orderNumber}* est déjà confirmée/en préparation et ne peut plus être annulée ici.',
+    storeClosed:
+      'Désolé, *{merchant}* est actuellement fermé et ne prend pas de nouvelles commandes pour le moment. À très vite !',
+    storeClosedWithHours:
+      'Désolé, *{merchant}* est actuellement fermé.\n🕒 Horaires : {hours}\nÀ très bientôt !',
+    cashRestrictedFirstOrder:
+      'ℹ️ Pour une première commande, le règlement se fait par *Mobile Money* (MTN / Orange). Dès ta 2ᵉ commande, le Cash sera débloqué !',
+    cashRestrictedMaxAmount:
+      'ℹ️ Pour les commandes supérieures à *{limit}*, le règlement se fait par *Mobile Money* (MTN / Orange).',
   },
   en: {
     welcome:
@@ -239,6 +247,14 @@ const MESSAGES = {
     merchantModeRestored: 'Owner mode restored for *{merchant}*. Send *help* to list commands.',
     cannotCancelConfirmed:
       'Order *{orderNumber}* is already confirmed/in preparation and cannot be cancelled here.',
+    storeClosed:
+      'Sorry, *{merchant}* is currently closed and not accepting new orders right now. See you soon!',
+    storeClosedWithHours:
+      'Sorry, *{merchant}* is currently closed.\n🕒 Opening hours: {hours}\nSee you soon!',
+    cashRestrictedFirstOrder:
+      'ℹ️ First-time orders require *Mobile Money* (MTN / Orange). Cash unlocks automatically on your next order!',
+    cashRestrictedMaxAmount:
+      'ℹ️ Orders above *{limit}* require *Mobile Money* payment (MTN / Orange).',
   },
 } as const
 

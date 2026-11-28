@@ -112,11 +112,16 @@ export async function resolveTenantByMerchantId(
       ownerPhone: row.merchant.ownerPhone,
       status: row.merchant.status,
       testMode: row.merchant.testMode,
+      isOpen: row.merchant.isOpen,
+      openingHoursText: row.merchant.openingHoursText,
+      maxCashOrderAmount: row.merchant.maxCashOrderAmount,
+      requireMomoFirstOrder: row.merchant.requireMomoFirstOrder,
     },
     whatsapp: {
       phoneNumberId: row.wa.phoneNumberId,
       accessToken,
       wabaId: row.wa.wabaId,
+      flowId: row.wa.flowId,
     },
     drivers,
     paymentConfig: pay
@@ -223,6 +228,8 @@ export async function settleOrderPaymentSuccess(params: {
       nameEn: schema.orderItems.nameEn,
       unitPrice: schema.orderItems.unitPrice,
       quantity: schema.orderItems.quantity,
+      selectedOptions: schema.orderItems.selectedOptions,
+      note: schema.orderItems.note,
     })
     .from(schema.orderItems)
     .where(eq(schema.orderItems.orderId, updatedOrder.id))
@@ -244,6 +251,8 @@ export async function settleOrderPaymentSuccess(params: {
         name: i.name,
         unitPrice: i.unitPrice,
         quantity: i.quantity,
+        selectedOptions: i.selectedOptions ?? [],
+        note: i.note ?? null,
       })),
       deliveryFee: updatedOrder.deliveryFee,
       total: updatedOrder.total,
@@ -301,6 +310,8 @@ export async function settleOrderPaymentSuccess(params: {
             nameEn: i.nameEn,
             unitPrice: i.unitPrice,
             quantity: i.quantity,
+            selectedOptions: i.selectedOptions ?? [],
+            note: i.note ?? null,
           })),
         ),
       ])

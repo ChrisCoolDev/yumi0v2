@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import {
+  computeItemSignature,
+  formatItemModifiersText,
+  resolveSelectedOptions,
+  type ProductOptionGroup,
+} from '@/lib/product-options'
 import { clampQuantity, formatCartText, formatInvoiceSummary } from '@/server/bot/cart'
-import { getCategoryProductsText } from '@/server/bot/catalog'
-import { matchPaymentMethodChoice } from '@/server/bot/client-fsm'
+import { getCategoryProductsText, getCompactCatalogForLLM } from '@/server/bot/catalog'
+import { evaluatePaymentMethods, matchPaymentMethodChoice } from '@/server/bot/client-fsm'
 import { findDriverByPhone, parseDriverCommand } from '@/server/bot/driver-commands'
 import { detectLanguage, formatPrice, isRandomMessage } from '@/server/bot/i18n'
 import {
@@ -229,5 +235,164 @@ describe('cart formatting and quantity bounds', () => {
       matchPaymentMethodChoice('je paie par orange money', 'Je paie par Orange Money', allEnabled),
     ).toBe('orange')
     expect(matchPaymentMethodChoice('en espèces', 'En espèces', allEnabled)).toBe('cash')
+  })
+})
+
+describe('Lot 2: product options, modifiers, terrain commands & Cash anti-fraud', () => {
+  const sampleGroups: ProductOptionGroup[] = [
+    {
+      id: 'g_side',
+      title: 'Accompagnement',
+      required: true,
+      choices: [
+        { id: 'c_plantain', label: 'Plantains frits', priceDelta: 0 },
+        { id: 'c_rice', label: 'Riz sauté', priceDelta: 500 },
+      ],
+    },
+    {
+      id: 'g_sauce',
+      title: 'Sauce',
+      required: false,
+      choices: [
+        { id: 'c_piment', label: 'Piment maison', priceDelta: 0 },
+        { id: 'c_bbq', label: 'Sauce BBQ', priceDelta: 300 },
+      ],
+    },
+  ]
+
+  it('resolves options by ID or accent/case-insensitive label, enforces 1 choice per group, and computes DB priceDelta', () => {
+    const res1 = resolveSelectedOptions(sampleGroups, ['riz saute', 'c_bbq'])
+    expect(res1.selected).toHaveLength(2)
+    expect(res1.selected.map((s) => s.choiceId)).toEqual(['c_rice', 'c_bbq'])
+    expect(res1.priceDeltaTotal).toBe(800)
+
+    // Radio enforcement: if two choices from same group are requested, only one matches
+    const res2 = resolveSelectedOptions(sampleGroups, ['c_plantain', 'c_rice'])
+    expect(res2.selected).toHaveLength(1)
+    expect(res2.selected[0]?.choiceId).toBe('c_plantain')
+    expect(res2.priceDeltaTotal).toBe(0)
+
+    // Unknown tokens are ignored
+    const res3 = resolveSelectedOptions(sampleGroups, ['free_upgrade'])
+    expect(res3.selected).toEqual([])
+    expect(res3.priceDeltaTotal).toBe(0)
+  })
+
+  it('computes canonical item signatures and formats options + kitchen notes cleanly', () => {
+    const opts = resolveSelectedOptions(sampleGroups, ['c_bbq', 'c_rice']).selected
+    expect(computeItemSignature([], null)).toBe('')
+    expect(computeItemSignature(opts, 'Sans Piment')).toBe(
+      'g_sauce:c_bbq|g_side:c_rice||note:sans piment',
+    )
+    expect(formatItemModifiersText(opts, 'sans piment', 'fr')).toBe(
+      'Riz sauté, Sauce BBQ · Note: sans piment',
+    )
+
+    const items = [
+      {
+        id: '1',
+        productNumber: 1,
+        name: 'Poulet Braisé',
+        nameEn: 'Grilled Chicken',
+        unitPrice: 4300,
+        quantity: 1,
+        selectedOptions: opts,
+        note: 'bien cuit',
+      },
+    ]
+    const cartText = formatCartText(items, 4300, 'FCFA', 'fr')
+    expect(cartText).toContain('Poulet Braisé (Riz sauté, Sauce BBQ · Note: bien cuit)')
+    expect(cartText).toContain('4 300 FCFA')
+
+    const llmCatalog = getCompactCatalogForLLM(
+      {
+        categories: [{ id: 'c1', name: 'Grillades', nameEn: null, sortOrder: 1 }],
+        products: [
+          {
+            id: 'p1',
+            categoryId: 'c1',
+            productNumber: 1,
+            name: 'Poulet Braisé',
+            nameEn: null,
+            description: 'Demi-poulet',
+            price: 3500,
+            options: sampleGroups,
+            sortOrder: 1,
+          },
+        ],
+      },
+      'FCFA',
+      'fr',
+    )
+    expect(llmCatalog).toContain('Accompagnement (obligatoire): Plantains frits (+0 FCFA), Riz sauté (+500 FCFA)')
+  })
+
+  it('parses merchant terrain commands (rupture, dispo, fermé, ouvert)', () => {
+    expect(parseMerchantCommand('rupture #3')).toEqual({ type: 'stock_out', productNumber: 3 })
+    expect(parseMerchantCommand('épuisé 12')).toEqual({ type: 'stock_out', productNumber: 12 })
+    expect(parseMerchantCommand('out #2')).toEqual({ type: 'stock_out', productNumber: 2 })
+    expect(parseMerchantCommand('dispo #3')).toEqual({ type: 'stock_in', productNumber: 3 })
+    expect(parseMerchantCommand('disponible 7')).toEqual({ type: 'stock_in', productNumber: 7 })
+    expect(parseMerchantCommand('available 4')).toEqual({ type: 'stock_in', productNumber: 4 })
+    expect(parseMerchantCommand('fermé')).toEqual({ type: 'store_close' })
+    expect(parseMerchantCommand('closed')).toEqual({ type: 'store_close' })
+    expect(parseMerchantCommand('ouvert')).toEqual({ type: 'store_open' })
+    expect(parseMerchantCommand('open')).toEqual({ type: 'store_open' })
+    expect(parseMerchantCommand("c'est bientôt ouvert")).toEqual({ type: 'unknown' })
+  })
+
+  it('enforces Cash anti-fraud rules while keeping Cash-only stores working', () => {
+    const all = { mtn: true, orange: true, cash: true }
+
+    // First-order MoMo rule blocks Cash on order #0, unlocks at >=1
+    const firstOrder = evaluatePaymentMethods({
+      enabledMethods: all,
+      total: 4000,
+      maxCashOrderAmount: null,
+      requireMomoFirstOrder: true,
+      completedOrdersCount: 0,
+      currency: 'FCFA',
+      lang: 'fr',
+    })
+    expect(firstOrder.effectiveMethods.cash).toBe(false)
+    expect(firstOrder.cashRestrictionReason).toContain('première commande')
+
+    const returningCustomer = evaluatePaymentMethods({
+      enabledMethods: all,
+      total: 4000,
+      maxCashOrderAmount: null,
+      requireMomoFirstOrder: true,
+      completedOrdersCount: 2,
+      currency: 'FCFA',
+      lang: 'fr',
+    })
+    expect(returningCustomer.effectiveMethods.cash).toBe(true)
+    expect(returningCustomer.cashRestrictionReason).toBeNull()
+
+    // Max Cash amount cap
+    const overCap = evaluatePaymentMethods({
+      enabledMethods: all,
+      total: 25000,
+      maxCashOrderAmount: 15000,
+      requireMomoFirstOrder: false,
+      completedOrdersCount: 3,
+      currency: 'FCFA',
+      lang: 'fr',
+    })
+    expect(overCap.effectiveMethods.cash).toBe(false)
+    expect(overCap.cashRestrictionReason).toContain('15 000 FCFA')
+
+    // Cash-only merchant is never locked out of payments
+    const cashOnly = evaluatePaymentMethods({
+      enabledMethods: { mtn: false, orange: false, cash: true },
+      total: 50000,
+      maxCashOrderAmount: 10000,
+      requireMomoFirstOrder: true,
+      completedOrdersCount: 0,
+      currency: 'FCFA',
+      lang: 'fr',
+    })
+    expect(cashOnly.effectiveMethods.cash).toBe(true)
+    expect(cashOnly.cashRestrictionReason).toBeNull()
   })
 })

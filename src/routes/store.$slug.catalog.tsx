@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
-import { Edit3, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { Edit3, Image as ImageIcon, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -14,6 +14,8 @@ import {
   useToast,
   type DataTableColumn,
 } from '@/components/ui'
+import { compressImageFileToBase64 } from '@/lib/image-compress'
+import type { ProductOptionGroup } from '@/lib/product-options'
 import {
   deleteCategoryFn,
   deleteProductFn,
@@ -52,16 +54,19 @@ function StoreCatalogPage() {
   // Category modal
   const [catModalOpen, setCatModalOpen] = React.useState(false)
   const [catSaving, setCatSaving] = React.useState(false)
+  const [catCompressing, setCatCompressing] = React.useState(false)
   const [catForm, setCatForm] = React.useState({
     id: undefined as string | undefined,
     name: '',
     nameEn: '',
+    imageThumbBase64: '',
     sortOrder: 0,
   })
 
   // Product modal
   const [prodModalOpen, setProdModalOpen] = React.useState(false)
   const [prodSaving, setProdSaving] = React.useState(false)
+  const [prodCompressing, setProdCompressing] = React.useState(false)
   const [prodForm, setProdForm] = React.useState({
     id: undefined as string | undefined,
     categoryId: '',
@@ -70,6 +75,8 @@ function StoreCatalogPage() {
     nameEn: '',
     description: '',
     price: 0,
+    imageThumbBase64: '',
+    options: [] as ProductOptionGroup[],
     isActive: true,
     sortOrder: 0,
   })
@@ -95,11 +102,39 @@ function StoreCatalogPage() {
 
   const openCategoryModal = (cat?: Category) => {
     if (cat) {
-      setCatForm({ id: cat.id, name: cat.name, nameEn: cat.nameEn, sortOrder: cat.sortOrder })
+      setCatForm({
+        id: cat.id,
+        name: cat.name,
+        nameEn: cat.nameEn,
+        imageThumbBase64: cat.imageThumbBase64 ?? '',
+        sortOrder: cat.sortOrder,
+      })
     } else {
-      setCatForm({ id: undefined, name: '', nameEn: '', sortOrder: categories.length + 1 })
+      setCatForm({
+        id: undefined,
+        name: '',
+        nameEn: '',
+        imageThumbBase64: '',
+        sortOrder: categories.length + 1,
+      })
     }
     setCatModalOpen(true)
+  }
+
+  const handleCategoryImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setCatCompressing(true)
+    try {
+      const { base64, bytes } = await compressImageFileToBase64(file)
+      setCatForm((p) => ({ ...p, imageThumbBase64: base64 }))
+      showToast(`Miniature compressee (${Math.ceil(bytes / 1024)} Ko).`)
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erreur compression image.', 'error')
+    } finally {
+      setCatCompressing(false)
+    }
   }
 
   const handleSaveCategory = async (e: React.FormEvent) => {
@@ -129,6 +164,13 @@ function StoreCatalogPage() {
         nameEn: prod.nameEn,
         description: prod.description,
         price: prod.price,
+        imageThumbBase64: prod.imageThumbBase64 ?? '',
+        options: Array.isArray(prod.options)
+          ? prod.options.map((g) => ({
+              ...g,
+              choices: g.choices.map((c) => ({ ...c })),
+            }))
+          : [],
         isActive: prod.isActive,
         sortOrder: prod.sortOrder,
       })
@@ -141,11 +183,100 @@ function StoreCatalogPage() {
         nameEn: '',
         description: '',
         price: 0,
+        imageThumbBase64: '',
+        options: [],
         isActive: true,
         sortOrder: activeCategory.products.length + 1,
       })
     }
     setProdModalOpen(true)
+  }
+
+  const handleProductImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setProdCompressing(true)
+    try {
+      const { base64, bytes } = await compressImageFileToBase64(file)
+      setProdForm((p) => ({ ...p, imageThumbBase64: base64 }))
+      showToast(`Miniature compressee (${Math.ceil(bytes / 1024)} Ko).`)
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erreur compression image.', 'error')
+    } finally {
+      setProdCompressing(false)
+    }
+  }
+
+  const makeOptionId = () => `opt_${Math.random().toString(36).slice(2, 10)}`
+
+  const addOptionGroup = () => {
+    setProdForm((p) => ({
+      ...p,
+      options: [
+        ...p.options,
+        {
+          id: makeOptionId(),
+          title: '',
+          required: false,
+          choices: [{ id: makeOptionId(), label: '', priceDelta: 0 }],
+        },
+      ],
+    }))
+  }
+
+  const removeOptionGroup = (groupIdx: number) => {
+    setProdForm((p) => ({
+      ...p,
+      options: p.options.filter((_, idx) => idx !== groupIdx),
+    }))
+  }
+
+  const updateOptionGroup = (groupIdx: number, patch: Partial<ProductOptionGroup>) => {
+    setProdForm((p) => ({
+      ...p,
+      options: p.options.map((g, idx) => (idx === groupIdx ? { ...g, ...patch } : g)),
+    }))
+  }
+
+  const addOptionChoice = (groupIdx: number) => {
+    setProdForm((p) => ({
+      ...p,
+      options: p.options.map((g, idx) =>
+        idx === groupIdx
+          ? { ...g, choices: [...g.choices, { id: makeOptionId(), label: '', priceDelta: 0 }] }
+          : g,
+      ),
+    }))
+  }
+
+  const updateOptionChoice = (
+    groupIdx: number,
+    choiceIdx: number,
+    patch: { label?: string; priceDelta?: number },
+  ) => {
+    setProdForm((p) => ({
+      ...p,
+      options: p.options.map((g, gIdx) =>
+        gIdx === groupIdx
+          ? {
+              ...g,
+              choices: g.choices.map((c, cIdx) => (cIdx === choiceIdx ? { ...c, ...patch } : c)),
+            }
+          : g,
+      ),
+    }))
+  }
+
+  const removeOptionChoice = (groupIdx: number, choiceIdx: number) => {
+    setProdForm((p) => ({
+      ...p,
+      options: p.options.map((g, gIdx) =>
+        gIdx === groupIdx
+          ? { ...g, choices: g.choices.filter((_, cIdx) => cIdx !== choiceIdx) }
+          : g,
+      ),
+    }))
   }
 
   const handleSaveProduct = async (e: React.FormEvent) => {
@@ -162,6 +293,8 @@ function StoreCatalogPage() {
           nameEn: prodForm.nameEn,
           description: prodForm.description,
           price: Number(prodForm.price),
+          imageThumbBase64: prodForm.imageThumbBase64,
+          options: prodForm.options,
           isActive: prodForm.isActive,
           sortOrder: Number(prodForm.sortOrder),
         },
@@ -206,9 +339,27 @@ function StoreCatalogPage() {
       key: 'name',
       header: 'Produit',
       render: (row) => (
-        <div>
-          <div className="font-medium text-[#1A1F36]">{row.name}</div>
-          {row.nameEn && <div className="text-[11px] text-[#697386]">{row.nameEn}</div>}
+        <div className="flex items-center gap-3">
+          {row.imageThumbBase64 ? (
+            <img
+              src={`data:image/jpeg;base64,${row.imageThumbBase64}`}
+              alt={row.name}
+              className="h-9 w-9 shrink-0 rounded-[6px] border border-[#E5E7EB] object-cover"
+            />
+          ) : (
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border border-[#E5E7EB] bg-[#F7F9FC] text-[#8792A2]">
+              <ImageIcon className="h-4 w-4" />
+            </div>
+          )}
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-[#1A1F36]">{row.name}</span>
+              {(row.options?.length ?? 0) > 0 && (
+                <Badge variant="neutral">{row.options.length} option(s)</Badge>
+              )}
+            </div>
+            {row.nameEn && <div className="text-[11px] text-[#697386]">{row.nameEn}</div>}
+          </div>
         </div>
       ),
     },
@@ -402,6 +553,47 @@ function StoreCatalogPage() {
               onChange={(e) => setCatForm((p) => ({ ...p, sortOrder: Number(e.target.value) }))}
             />
           </FormField>
+
+          <div className="space-y-2">
+            <span className="block text-[12px] font-medium text-[#1A1F36]">
+              Miniature categorie (compressee &lt; 25 Ko pour WhatsApp Flow)
+            </span>
+            <div className="flex items-center gap-3">
+              {catForm.imageThumbBase64 ? (
+                <img
+                  src={`data:image/jpeg;base64,${catForm.imageThumbBase64}`}
+                  alt="Apercu"
+                  className="h-12 w-12 rounded-[6px] border border-[#E5E7EB] object-cover"
+                />
+              ) : (
+                <div className="flex h-12 w-12 items-center justify-center rounded-[6px] border border-dashed border-[#CBD5E1] bg-[#F7F9FC] text-[#8792A2]">
+                  <ImageIcon className="h-4 w-4" />
+                </div>
+              )}
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-[6px] border border-[#E5E7EB] bg-white px-3 py-1.5 text-[12px] font-medium text-[#1A1F36] hover:bg-[#F7F9FC]">
+                <Upload className="h-3.5 w-3.5" />
+                {catCompressing ? 'Compression...' : 'Choisir une image'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleCategoryImageChange}
+                  disabled={catCompressing}
+                />
+              </label>
+              {catForm.imageThumbBase64 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setCatForm((p) => ({ ...p, imageThumbBase64: '' }))}
+                >
+                  Retirer
+                </Button>
+              )}
+            </div>
+          </div>
+
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" size="sm" onClick={() => setCatModalOpen(false)}>
               Annuler
@@ -418,8 +610,12 @@ function StoreCatalogPage() {
         open={prodModalOpen}
         title={prodForm.id ? 'Modifier le produit' : 'Nouveau produit'}
         onClose={() => setProdModalOpen(false)}
+        maxWidthClass="max-w-2xl"
       >
-        <form onSubmit={handleSaveProduct} className="space-y-4">
+        <form
+          onSubmit={handleSaveProduct}
+          className="max-h-[75vh] space-y-4 overflow-y-auto pr-1"
+        >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField label="Nom" htmlFor="p-name" required>
               <Input
@@ -476,6 +672,164 @@ function StoreCatalogPage() {
                 onChange={(e) => setProdForm((p) => ({ ...p, sortOrder: Number(e.target.value) }))}
               />
             </FormField>
+          </div>
+
+          <div className="space-y-2 rounded-[6px] border border-[#E5E7EB] bg-[#F7F9FC] p-3">
+            <span className="block text-[12px] font-medium text-[#1A1F36]">
+              Photo produit (miniature auto-compressee &lt; 25 Ko)
+            </span>
+            <div className="flex items-center gap-3">
+              {prodForm.imageThumbBase64 ? (
+                <img
+                  src={`data:image/jpeg;base64,${prodForm.imageThumbBase64}`}
+                  alt="Apercu produit"
+                  className="h-14 w-14 rounded-[6px] border border-[#E5E7EB] object-cover"
+                />
+              ) : (
+                <div className="flex h-14 w-14 items-center justify-center rounded-[6px] border border-dashed border-[#CBD5E1] bg-white text-[#8792A2]">
+                  <ImageIcon className="h-5 w-5" />
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-[6px] border border-[#E5E7EB] bg-white px-3 py-1.5 text-[12px] font-medium text-[#1A1F36] hover:bg-[#F7F9FC]">
+                  <Upload className="h-3.5 w-3.5" />
+                  {prodCompressing ? 'Compression...' : 'Importer une photo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleProductImageChange}
+                    disabled={prodCompressing}
+                  />
+                </label>
+                {prodForm.imageThumbBase64 && (
+                  <>
+                    <span className="text-[11px] text-[#697386]">
+                      ~{Math.ceil((prodForm.imageThumbBase64.length * 3) / 4 / 1024)} Ko
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setProdForm((p) => ({ ...p, imageThumbBase64: '' }))}
+                    >
+                      Retirer
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-[6px] border border-[#E5E7EB] p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[13px] font-semibold text-[#1A1F36]">
+                  Options &amp; Variantes (optionnel)
+                </p>
+                <p className="text-[11px] text-[#697386]">
+                  Ex : Accompagnement (Plantains, Riz), Sauce, Cuisson ou Suppls (+FCFA).
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                icon={<Plus className="h-3.5 w-3.5" />}
+                onClick={addOptionGroup}
+              >
+                Ajouter un groupe
+              </Button>
+            </div>
+
+            {prodForm.options.length > 0 && (
+              <div className="space-y-3">
+                {prodForm.options.map((group, gIdx) => (
+                  <div
+                    key={group.id}
+                    className="space-y-2.5 rounded-[6px] border border-[#E5E7EB] bg-[#F7F9FC] p-3"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        placeholder="Nom du groupe (ex: Accompagnement)"
+                        value={group.title}
+                        onChange={(e) => updateOptionGroup(gIdx, { title: e.target.value })}
+                        className="flex-1 bg-white"
+                        required
+                      />
+                      <label className="flex items-center gap-1.5 text-[12px] text-[#444444]">
+                        <input
+                          type="checkbox"
+                          checked={group.required}
+                          onChange={(e) =>
+                            updateOptionGroup(gIdx, { required: e.target.checked })
+                          }
+                        />
+                        Obligatoire
+                      </label>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => removeOptionGroup(gIdx)}
+                        className="text-[#B3063D] hover:bg-[#FDF2F8]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {group.choices.map((choice, cIdx) => (
+                        <div key={choice.id} className="flex items-center gap-2">
+                          <Input
+                            placeholder="Choix (ex: Alloco / Plantains)"
+                            value={choice.label}
+                            onChange={(e) =>
+                              updateOptionChoice(gIdx, cIdx, { label: e.target.value })
+                            }
+                            className="flex-1 bg-white"
+                            required
+                          />
+                          <div className="flex items-center gap-1">
+                            <span className="text-[11px] text-[#697386]">+</span>
+                            <Input
+                              type="number"
+                              min={0}
+                              value={choice.priceDelta}
+                              onChange={(e) =>
+                                updateOptionChoice(gIdx, cIdx, {
+                                  priceDelta: Number(e.target.value),
+                                })
+                              }
+                              className="w-24 bg-white"
+                            />
+                            <span className="text-[11px] text-[#697386]">FCFA</span>
+                          </div>
+                          {group.choices.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeOptionChoice(gIdx, cIdx)}
+                              className="rounded p-1 text-[#697386] hover:bg-white hover:text-[#B3063D]"
+                              aria-label="Supprimer ce choix"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => addOptionChoice(gIdx)}
+                      >
+                        + Ajouter un choix
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <label className="flex items-center gap-2 text-[13px] text-[#444444]">

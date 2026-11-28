@@ -90,6 +90,7 @@ export interface CustomerMemory {
   lastLng: string | null
   lastPaymentMethod: string | null
   lastPaymentPhone: string | null
+  completedOrdersCount?: number
 }
 
 export interface ConversationSessionState {
@@ -285,6 +286,8 @@ function buildOrderingSystemPrompt(params: {
       'RULES:',
       '- Keep replies short, natural, friendly and WhatsApp-friendly (1-3 concise sentences max, warm tone).',
       '- Use tools for EVERY cart action: add_to_cart, remove_from_cart, show_menu, reorder_last_order, proceed_to_checkout, cancel_cart.',
+      '- If a product has options, pass chosen choices in add_to_cart.optionLabels; if a required option is missing, ask the customer briefly to pick one.',
+      '- Pass special kitchen instructions (e.g. "no pepper", "well done") in add_to_cart.note.',
       '- If customer asks for "same as last time", call reorder_last_order.',
       '- Never invent products or prices; only add items from AVAILABLE CATALOG by exact #number.',
       '- Gentle upsell: if the cart has food without a drink/side and a drink/side exists in the catalog, you may suggest AT MOST ONE relevant pairing once after adding items — never repeat or push if they decline.',
@@ -312,6 +315,8 @@ function buildOrderingSystemPrompt(params: {
     'RÈGLES DE CONVERSATION (style Châtaigne) :',
     '- Parle de façon courte, chaleureuse et naturelle (tutoie naturellement comme sur WhatsApp, 1 à 3 phrases courtes max, avec 1 emoji discret).',
     '- Utilise les outils pour TOUTE action : add_to_cart, remove_from_cart, show_menu, reorder_last_order, proceed_to_checkout, cancel_cart.',
+    '- Si un plat a des options, passe les choix du client dans add_to_cart.optionLabels ; si une option obligatoire manque, demande-lui brièvement son choix.',
+    '- Passe toute précision cuisine (ex : "sans piment", "bien cuit") dans add_to_cart.note.',
     '- Si le client dit "comme la dernière fois" ou "pareil qu’avant", appelle reorder_last_order.',
     '- Comprends le langage parlé camerounais/français (plantains, miondo, alloco, ndolè, braisé, sans piment...).',
     '- Ne devine jamais de prix et n’ajoute que des articles présents dans CATALOGUE DISPONIBLE via leur numéro #N.',
@@ -346,11 +351,60 @@ export function matchPaymentMethodChoice(
   return null
 }
 
+export function evaluatePaymentMethods(params: {
+  enabledMethods: { mtn: boolean; orange: boolean; cash: boolean }
+  total: number
+  maxCashOrderAmount: number | null
+  requireMomoFirstOrder: boolean
+  completedOrdersCount: number
+  currency: string
+  lang: Lang
+}): {
+  effectiveMethods: { mtn: boolean; orange: boolean; cash: boolean }
+  cashRestrictionReason: string | null
+} {
+  const {
+    enabledMethods,
+    total,
+    maxCashOrderAmount,
+    requireMomoFirstOrder,
+    completedOrdersCount,
+    currency,
+    lang,
+  } = params
+
+  const effectiveMethods = { ...enabledMethods }
+  const hasMobileMoney = enabledMethods.mtn || enabledMethods.orange
+
+  if (!enabledMethods.cash || !hasMobileMoney) {
+    return { effectiveMethods, cashRestrictionReason: null }
+  }
+
+  if (requireMomoFirstOrder && completedOrdersCount === 0) {
+    effectiveMethods.cash = false
+    return {
+      effectiveMethods,
+      cashRestrictionReason: t(lang, 'cashRestrictedFirstOrder'),
+    }
+  }
+
+  if (maxCashOrderAmount !== null && maxCashOrderAmount > 0 && total > maxCashOrderAmount) {
+    effectiveMethods.cash = false
+    return {
+      effectiveMethods,
+      cashRestrictionReason: t(lang, 'cashRestrictedMaxAmount', {
+        limit: formatPrice(maxCashOrderAmount, currency),
+      }),
+    }
+  }
+
+  return { effectiveMethods, cashRestrictionReason: null }
+}
+
 function buildPaymentMethodReply(
-  tenant: ResolvedWhatsAppTenant,
+  enabledMethods: { mtn: boolean; orange: boolean; cash: boolean },
   lang: Lang,
 ): { reply: BotReply | null; singleMethod?: 'mtn' | 'orange' | 'cash' } {
-  const { enabledMethods } = tenant.paymentConfig
   const buttons: InteractiveButton[] = []
   const enabledList: Array<'mtn' | 'orange' | 'cash'> = []
 
@@ -489,9 +543,23 @@ async function promptOrAutoAdvancePayment(params: {
     paymentWorkflow,
   } = params
 
-  const paymentPrompt = buildPaymentMethodReply(tenant, lang)
+  const cart = await getCartWithItems(db, tenant.merchant.id, customerPhone)
+  const effectiveDeliveryFee = data.collectionMode === 'delivery' ? (data.deliveryFee ?? 0) : 0
+  const total = cart.subtotal + effectiveDeliveryFee
+
+  const { effectiveMethods, cashRestrictionReason } = evaluatePaymentMethods({
+    enabledMethods: tenant.paymentConfig.enabledMethods,
+    total,
+    maxCashOrderAmount: tenant.merchant.maxCashOrderAmount,
+    requireMomoFirstOrder: tenant.merchant.requireMomoFirstOrder,
+    completedOrdersCount: customerMemory?.completedOrdersCount ?? 0,
+    currency: tenant.merchant.currency,
+    lang,
+  })
+
+  const paymentPrompt = buildPaymentMethodReply(effectiveMethods, lang)
   if (paymentPrompt.singleMethod) {
-    return advanceAfterPaymentMethod({
+    const replies = await advanceAfterPaymentMethod({
       db,
       tenant,
       creds,
@@ -504,6 +572,7 @@ async function promptOrAutoAdvancePayment(params: {
       appEnv,
       paymentWorkflow,
     })
+    return cashRestrictionReason ? [cashRestrictionReason, ...replies] : replies
   }
 
   await saveSession(db, tenant.merchant.id, customerPhone, {
@@ -511,7 +580,16 @@ async function promptOrAutoAdvancePayment(params: {
     greeted: true,
     data,
   })
-  return paymentPrompt.reply ? [paymentPrompt.reply] : []
+  if (!paymentPrompt.reply) return []
+  if (cashRestrictionReason && typeof paymentPrompt.reply !== 'string') {
+    return [
+      {
+        ...paymentPrompt.reply,
+        body: `${cashRestrictionReason}\n\n${paymentPrompt.reply.body}`,
+      },
+    ]
+  }
+  return [paymentPrompt.reply]
 }
 
 async function advanceToAddressOrPayment(params: {
@@ -880,16 +958,28 @@ async function runAiOrderingTurn(params: {
       systemPrompt,
       history: normalizedHistory,
       callbacks: {
-        addToCart: async (productNumber, quantity) => {
-          const res = await addCartItem(db, tenant.merchant.id, customerPhone, productNumber, quantity)
+        addToCart: async (productNumber, quantity, optionLabels, note) => {
+          const res = await addCartItem(
+            db,
+            tenant.merchant.id,
+            customerPhone,
+            productNumber,
+            quantity,
+            { optionLabels, note },
+          )
           if (!res.ok) {
             return `Product #${productNumber} was not found or is unavailable.`
           }
           const updated = await getCartWithItems(db, tenant.merchant.id, customerPhone)
-          return `Added ${res.itemName} (cart qty: ${res.quantity}). Current subtotal: ${formatPrice(
-            updated.subtotal,
+          const optSummary =
+            res.selectedOptions.length > 0
+              ? ` [${res.selectedOptions.map((o) => o.choiceLabel).join(', ')}]`
+              : ''
+          const noteSummary = res.note ? ` (note: ${res.note})` : ''
+          return `Added ${res.itemName}${optSummary}${noteSummary} (cart qty: ${res.quantity}, unit: ${formatPrice(
+            res.unitPrice,
             tenant.merchant.currency,
-          )}.`
+          )}). Current subtotal: ${formatPrice(updated.subtotal, tenant.merchant.currency)}.`
         },
         removeFromCart: async (productNumber) => {
           const res = await removeCartItem(db, tenant.merchant.id, customerPhone, productNumber)
@@ -1064,6 +1154,48 @@ export async function handleClientMessage(params: {
 
     await resetOrderingSession(db, merchantId, customerPhone, session.data)
     return [t(lang, 'cartCleared')]
+  }
+
+  // Active order status lookup allowed even if the store closed meanwhile
+  if (session.step === 'idle' && /^(?:statut|status|suivi|ou est|où est|ma commande)\b/i.test(trimmed)) {
+    const [activeOrder] = await db
+      .select()
+      .from(schema.orders)
+      .where(
+        and(
+          eq(schema.orders.merchantId, merchantId),
+          eq(schema.orders.customerPhone, customerPhone),
+          inArray(schema.orders.status, [
+            'awaiting_payment',
+            'confirmed',
+            'preparing',
+            'ready',
+            'delivering',
+          ]),
+        ),
+      )
+      .orderBy(desc(schema.orders.createdAt))
+      .limit(1)
+
+    if (activeOrder) {
+      return [
+        t(lang, 'activeOrderStatus', {
+          orderNumber: activeOrder.orderNumber,
+          status: translateOrderStatus(activeOrder.status, lang),
+          total: formatPrice(activeOrder.total, tenant.merchant.currency),
+        }),
+      ]
+    }
+  }
+
+  // Store closed guard: pause new order intake while keeping #id/#ping/#aide/#annuler/status above
+  if (!tenant.merchant.isOpen) {
+    const hours = tenant.merchant.openingHoursText?.trim()
+    return [
+      hours
+        ? t(lang, 'storeClosedWithHours', { merchant: tenant.merchant.name, hours })
+        : t(lang, 'storeClosed', { merchant: tenant.merchant.name }),
+    ]
   }
 
   // Handle category selection tap anytime during idle or ordering
@@ -1590,9 +1722,33 @@ export async function handleClientMessage(params: {
   // 10. Payment method step
   if (session.step === 'awaiting_payment_method') {
     const choice = message.buttonReply?.id ?? lower
-    const method = matchPaymentMethodChoice(choice, trimmed, tenant.paymentConfig.enabledMethods)
+    const cart = await getCartWithItems(db, merchantId, customerPhone)
+    const effectiveDeliveryFee =
+      session.data.collectionMode === 'delivery' ? (session.data.deliveryFee ?? 0) : 0
+    const total = cart.subtotal + effectiveDeliveryFee
+
+    const { effectiveMethods, cashRestrictionReason } = evaluatePaymentMethods({
+      enabledMethods: tenant.paymentConfig.enabledMethods,
+      total,
+      maxCashOrderAmount: tenant.merchant.maxCashOrderAmount,
+      requireMomoFirstOrder: tenant.merchant.requireMomoFirstOrder,
+      completedOrdersCount: customerMemory?.completedOrdersCount ?? 0,
+      currency: tenant.merchant.currency,
+      lang,
+    })
+
+    const method = matchPaymentMethodChoice(choice, trimmed, effectiveMethods)
 
     if (!method) {
+      const prompt = buildPaymentMethodReply(effectiveMethods, lang)
+      const triedCash =
+        choice === 'btn_cash' ||
+        /\b(?:cash|espece|espèce|espece?s|esp[èe]ces|liquide)\b/i.test(trimmed)
+
+      if (triedCash && cashRestrictionReason) {
+        return prompt.reply ? [cashRestrictionReason, prompt.reply] : [cashRestrictionReason]
+      }
+
       const intent = await classifyUnexpectedInput({
         aiBinding,
         appEnv,
@@ -1604,7 +1760,6 @@ export async function handleClientMessage(params: {
         await resetOrderingSession(db, merchantId, customerPhone, session.data)
         return [t(lang, 'cartCleared')]
       }
-      const prompt = buildPaymentMethodReply(tenant, lang)
       return prompt.reply ? [t(lang, 'choosePaymentFallback'), prompt.reply] : [t(lang, 'choosePaymentFallback')]
     }
 

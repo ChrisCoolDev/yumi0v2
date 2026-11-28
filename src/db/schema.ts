@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import type { ProductOptionGroup, SelectedOption } from '@/lib/product-options'
 
 // ─── Auth (Better Auth compatible) ────────────────────────────────────────────
 
@@ -76,6 +77,10 @@ export const merchants = pgTable('merchants', {
   ownerPhone: text('owner_phone'),
   status: text('status').notNull().default('onboarding'), // 'onboarding' | 'active' | 'suspended'
   testMode: boolean('test_mode').notNull().default(true),
+  isOpen: boolean('is_open').notNull().default(true),
+  openingHoursText: text('opening_hours_text'),
+  maxCashOrderAmount: integer('max_cash_order_amount'),
+  requireMomoFirstOrder: boolean('require_momo_first_order').notNull().default(false),
   orderSeq: integer('order_seq').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -128,6 +133,7 @@ export const whatsappAccounts = pgTable('whatsapp_accounts', {
   accessTokenEnc: text('access_token_enc').notNull(),
   wabaId: text('waba_id'),
   displayPhone: text('display_phone'),
+  flowId: text('flow_id'),
   status: text('status').notNull().default('active'), // 'active' | 'inactive'
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -189,6 +195,8 @@ export const productCategories = pgTable(
       .references(() => merchants.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     nameEn: text('name_en'),
+    imageUrl: text('image_url'),
+    imageThumbBase64: text('image_thumb_base64'),
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -213,6 +221,9 @@ export const products = pgTable(
     nameEn: text('name_en'),
     description: text('description'),
     price: integer('price').notNull(),
+    imageUrl: text('image_url'),
+    imageThumbBase64: text('image_thumb_base64'),
+    options: jsonb('options').$type<ProductOptionGroup[]>().notNull().default([]),
     isActive: boolean('is_active').notNull().default(true),
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -340,9 +351,18 @@ export const cartItems = pgTable(
     nameEn: text('name_en'),
     unitPrice: integer('unit_price').notNull(),
     quantity: integer('quantity').notNull(),
+    selectedOptions: jsonb('selected_options').$type<SelectedOption[]>().notNull().default([]),
+    note: text('note'),
+    itemSignature: text('item_signature').notNull().default(''),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [uniqueIndex('cart_items_cart_product_idx').on(table.cartId, table.productNumber)],
+  (table) => [
+    uniqueIndex('cart_items_cart_product_idx').on(
+      table.cartId,
+      table.productNumber,
+      table.itemSignature,
+    ),
+  ],
 )
 
 // ─── Orders, Payments, Deliveries & Webhook Audit ─────────────────────────────
@@ -394,6 +414,8 @@ export const orderItems = pgTable('order_items', {
   unitPrice: integer('unit_price').notNull(),
   quantity: integer('quantity').notNull(),
   subtotal: integer('subtotal').notNull(),
+  selectedOptions: jsonb('selected_options').$type<SelectedOption[]>().notNull().default([]),
+  note: text('note'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
@@ -436,7 +458,16 @@ export const deliveries = pgTable(
     deliveryLng: text('delivery_lng'),
     scheduledFor: text('scheduled_for'),
     items: jsonb('items')
-      .$type<Array<{ productNumber: number; name: string; unitPrice: number; quantity: number }>>()
+      .$type<
+        Array<{
+          productNumber: number
+          name: string
+          unitPrice: number
+          quantity: number
+          selectedOptions?: SelectedOption[]
+          note?: string | null
+        }>
+      >()
       .notNull()
       .default([]),
     deliveryFee: integer('delivery_fee').notNull().default(0),

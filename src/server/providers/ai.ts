@@ -7,6 +7,17 @@ import { logger } from '@/lib/logger'
 export const addToCartInputSchema = z.object({
   productNumber: z.number().int().min(1).describe('The product catalog number (#N)'),
   quantity: z.number().int().min(1).max(50).default(1).describe('Quantity to add (1-50)'),
+  optionLabels: z
+    .array(z.string().trim().min(1).max(60))
+    .max(10)
+    .optional()
+    .describe('Chosen option labels or IDs from the product options, e.g. ["Plantains", "Sauce BBQ"]'),
+  note: z
+    .string()
+    .trim()
+    .max(160)
+    .optional()
+    .describe('Optional kitchen instruction such as "sans piment" or "bien cuit"'),
 })
 
 export const removeFromCartInputSchema = z.object({
@@ -16,7 +27,12 @@ export const removeFromCartInputSchema = z.object({
 export const emptyToolInputSchema = z.object({})
 
 export interface OrderingAgentCallbacks {
-  addToCart(productNumber: number, quantity: number): Promise<string>
+  addToCart(
+    productNumber: number,
+    quantity: number,
+    optionLabels?: string[],
+    note?: string,
+  ): Promise<string>
   removeFromCart(productNumber: number): Promise<string>
   showMenu(): Promise<string>
   reorderLastOrder(): Promise<string>
@@ -234,6 +250,16 @@ const GEMMA_TOOLS = [
             maximum: 50,
             default: 1,
           },
+          optionLabels: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'Optional chosen option labels or IDs from the product options, e.g. ["Plantains", "Sauce BBQ"]',
+          },
+          note: {
+            type: 'string',
+            description: 'Optional kitchen instruction such as "sans piment" or "bien cuit"',
+          },
         },
         required: ['productNumber'],
       },
@@ -315,7 +341,12 @@ async function executeToolByName(
     if (!parsed.success) {
       return `Invalid arguments for add_to_cart: ${parsed.error.message}`
     }
-    return callbacks.addToCart(parsed.data.productNumber, parsed.data.quantity)
+    return callbacks.addToCart(
+      parsed.data.productNumber,
+      parsed.data.quantity,
+      parsed.data.optionLabels,
+      parsed.data.note,
+    )
   }
 
   if (name === 'remove_from_cart') {
@@ -444,10 +475,10 @@ async function runGeminiOrderingAgent(params: {
   const tools = {
     add_to_cart: tool({
       description:
-        'Add a product from the menu to the customer cart by product number and quantity.',
+        'Add a product from the menu to the customer cart by product number, quantity, optional optionLabels and kitchen note.',
       inputSchema: addToCartInputSchema,
-      execute: async ({ productNumber, quantity }) =>
-        callbacks.addToCart(productNumber, quantity),
+      execute: async ({ productNumber, quantity, optionLabels, note }) =>
+        callbacks.addToCart(productNumber, quantity, optionLabels, note),
     }),
     remove_from_cart: tool({
       description: 'Remove a product from the customer cart by product number.',

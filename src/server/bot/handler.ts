@@ -79,6 +79,7 @@ export async function handleIncomingBotMessage(params: {
         lastLng: schema.customers.lastLng,
         lastPaymentMethod: schema.customers.lastPaymentMethod,
         lastPaymentPhone: schema.customers.lastPaymentPhone,
+        completedOrdersCount: schema.customers.completedOrdersCount,
       })
       .from(schema.customers)
       .where(
@@ -268,6 +269,7 @@ export async function handleIncomingBotMessage(params: {
           lastLng: existingCustomer.lastLng,
           lastPaymentMethod: existingCustomer.lastPaymentMethod,
           lastPaymentPhone: existingCustomer.lastPaymentPhone,
+          completedOrdersCount: existingCustomer.completedOrdersCount,
         }
       : undefined,
     lang,

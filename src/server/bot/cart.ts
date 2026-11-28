@@ -1,5 +1,11 @@
 import { and, asc, desc, eq, ne, sql } from 'drizzle-orm'
 import { schema, type Database } from '@/db'
+import {
+  computeItemSignature,
+  formatItemModifiersText,
+  resolveSelectedOptions,
+  type SelectedOption,
+} from '@/lib/product-options'
 import type { ResolvedWhatsAppTenant } from '../whatsapp-tenant'
 import { findActiveProductByNumber } from './catalog'
 import { formatPrice, type Lang } from './i18n'
@@ -11,6 +17,8 @@ export interface CartItemRow {
   nameEn: string | null
   unitPrice: number
   quantity: number
+  selectedOptions?: SelectedOption[]
+  note?: string | null
 }
 
 export interface CartSnapshot {
@@ -71,10 +79,12 @@ export async function getCartWithItems(
       nameEn: schema.cartItems.nameEn,
       unitPrice: schema.cartItems.unitPrice,
       quantity: schema.cartItems.quantity,
+      selectedOptions: schema.cartItems.selectedOptions,
+      note: schema.cartItems.note,
     })
     .from(schema.cartItems)
     .where(eq(schema.cartItems.cartId, cartId))
-    .orderBy(asc(schema.cartItems.productNumber))
+    .orderBy(asc(schema.cartItems.productNumber), asc(schema.cartItems.createdAt))
 
   const subtotal = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
   return { cartId, items, subtotal }
@@ -86,8 +96,20 @@ export async function addCartItem(
   customerPhone: string,
   productNumber: number,
   requestedQuantity: number,
+  extra?: {
+    optionLabels?: string[]
+    selectedOptions?: SelectedOption[]
+    note?: string | null
+  },
 ): Promise<
-  | { ok: true; itemName: string; quantity: number; unitPrice: number }
+  | {
+      ok: true
+      itemName: string
+      quantity: number
+      unitPrice: number
+      selectedOptions: SelectedOption[]
+      note: string | null
+    }
   | { ok: false; reason: 'not_found' }
 > {
   const product = await findActiveProductByNumber(db, merchantId, productNumber)
@@ -97,6 +119,19 @@ export async function addCartItem(
 
   const cartId = await getOrCreateCart(db, merchantId, customerPhone)
   const addQty = clampQuantity(requestedQuantity)
+
+  // Always recompute option deltas from the authoritative product definition in DB
+  const requestedTokens = [
+    ...(extra?.optionLabels ?? []),
+    ...(extra?.selectedOptions?.map((o) => o.choiceId) ?? []),
+  ]
+  const { selected, priceDeltaTotal } = resolveSelectedOptions(
+    product.options ?? [],
+    requestedTokens,
+  )
+  const cleanNote = extra?.note?.trim().slice(0, 160) || null
+  const itemSignature = computeItemSignature(selected, cleanNote)
+  const unitPrice = Math.max(0, product.price + priceDeltaTotal)
 
   const [existing] = await db
     .select({
@@ -108,6 +143,7 @@ export async function addCartItem(
       and(
         eq(schema.cartItems.cartId, cartId),
         eq(schema.cartItems.productNumber, product.productNumber),
+        eq(schema.cartItems.itemSignature, itemSignature),
       ),
     )
     .limit(1)
@@ -120,8 +156,11 @@ export async function addCartItem(
       .set({
         name: product.name,
         nameEn: product.nameEn,
-        unitPrice: product.price,
+        unitPrice,
         quantity: nextQty,
+        selectedOptions: selected,
+        note: cleanNote,
+        itemSignature,
       })
       .where(eq(schema.cartItems.id, existing.id))
   } else {
@@ -130,8 +169,11 @@ export async function addCartItem(
       productNumber: product.productNumber,
       name: product.name,
       nameEn: product.nameEn,
-      unitPrice: product.price,
+      unitPrice,
       quantity: nextQty,
+      selectedOptions: selected,
+      note: cleanNote,
+      itemSignature,
     })
   }
 
@@ -144,7 +186,9 @@ export async function addCartItem(
     ok: true,
     itemName: product.name,
     quantity: nextQty,
-    unitPrice: product.price,
+    unitPrice,
+    selectedOptions: selected,
+    note: cleanNote,
   }
 }
 
@@ -205,13 +249,14 @@ export function formatCartText(
   }
 
   const header = lang === 'en' ? '*Your cart:*' : '*Votre panier :*'
-  const lines = items.map(
-    (item) =>
-      `• *#${item.productNumber}* ${displayItemName(item, lang)} × ${item.quantity} = ${formatPrice(
-        item.unitPrice * item.quantity,
-        currency,
-      )}`,
-  )
+  const lines = items.map((item) => {
+    const mods = formatItemModifiersText(item.selectedOptions, item.note, lang)
+    const modSuffix = mods ? ` (${mods})` : ''
+    return `• *#${item.productNumber}* ${displayItemName(item, lang)}${modSuffix} × ${item.quantity} = ${formatPrice(
+      item.unitPrice * item.quantity,
+      currency,
+    )}`
+  })
   const totalLine =
     lang === 'en'
       ? `*Subtotal: ${formatPrice(subtotal, currency)}*`
@@ -250,13 +295,14 @@ export function formatInvoiceSummary(params: {
   const total = subtotal + (collectionMode === 'delivery' ? deliveryFee : 0)
   const lines: string[] = [
     lang === 'en' ? '*Order summary:*' : '*Récapitulatif de commande :*',
-    ...items.map(
-      (i) =>
-        `• ${displayItemName(i, lang)} × ${i.quantity} — ${formatPrice(
-          i.unitPrice * i.quantity,
-          currency,
-        )}`,
-    ),
+    ...items.map((i) => {
+      const mods = formatItemModifiersText(i.selectedOptions, i.note, lang)
+      const modSuffix = mods ? ` (${mods})` : ''
+      return `• ${displayItemName(i, lang)}${modSuffix} × ${i.quantity} — ${formatPrice(
+        i.unitPrice * i.quantity,
+        currency,
+      )}`
+    }),
     '',
     `Mode : ${
       collectionMode === 'pickup'
@@ -341,6 +387,8 @@ export async function reorderLastOrderToCart(
     .select({
       productNumber: schema.orderItems.productNumber,
       quantity: schema.orderItems.quantity,
+      selectedOptions: schema.orderItems.selectedOptions,
+      note: schema.orderItems.note,
     })
     .from(schema.orderItems)
     .where(eq(schema.orderItems.orderId, lastOrder.id))
@@ -352,7 +400,10 @@ export async function reorderLastOrderToCart(
   await clearCart(db, merchantId, customerPhone)
   let addedCount = 0
   for (const item of prevItems) {
-    const res = await addCartItem(db, merchantId, customerPhone, item.productNumber, item.quantity)
+    const res = await addCartItem(db, merchantId, customerPhone, item.productNumber, item.quantity, {
+      selectedOptions: item.selectedOptions ?? [],
+      note: item.note ?? null,
+    })
     if (res.ok) addedCount++
   }
 
@@ -460,6 +511,8 @@ export async function createOrderFromCart(
       unitPrice: item.unitPrice,
       quantity: item.quantity,
       subtotal: item.unitPrice * item.quantity,
+      selectedOptions: item.selectedOptions ?? [],
+      note: item.note ?? null,
     })),
   )
 
@@ -482,6 +535,8 @@ export async function createOrderFromCart(
           name: item.name,
           unitPrice: item.unitPrice,
           quantity: item.quantity,
+          selectedOptions: item.selectedOptions ?? [],
+          note: item.note ?? null,
         })),
         deliveryFee: effectiveDeliveryFee,
         total,

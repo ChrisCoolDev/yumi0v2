@@ -41,6 +41,11 @@ function StoreSettingsPage() {
     language: (data.merchant.language === 'en' ? 'en' : 'fr') as 'fr' | 'en',
     ownerPhone: data.merchant.ownerPhone ?? '',
     testMode: data.merchant.testMode,
+    isOpen: data.merchant.isOpen,
+    openingHoursText: data.merchant.openingHoursText,
+    maxCashOrderAmount:
+      data.merchant.maxCashOrderAmount !== null ? String(data.merchant.maxCashOrderAmount) : '',
+    requireMomoFirstOrder: data.merchant.requireMomoFirstOrder,
   })
 
   const [payment, setPayment] = React.useState({
@@ -58,13 +63,22 @@ function StoreSettingsPage() {
     accessToken: '',
     wabaId: data.whatsapp.wabaId,
     displayPhone: data.whatsapp.displayPhone,
+    flowId: data.whatsapp.flowId,
   })
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault()
     setSavingProfile(true)
     try {
-      await updateStoreProfileFn({ data: { slug, ...profile } })
+      await updateStoreProfileFn({
+        data: {
+          slug,
+          ...profile,
+          maxCashOrderAmount: profile.maxCashOrderAmount.trim()
+            ? Number(profile.maxCashOrderAmount)
+            : null,
+        },
+      })
       showToast('Profil du commerce mis a jour.')
       await router.invalidate()
     } catch (err) {
@@ -168,6 +182,61 @@ function StoreSettingsPage() {
               <option value="en">English</option>
             </Select>
           </FormField>
+        </div>
+
+        <div className="space-y-3 rounded-[6px] border border-[#E5E7EB] bg-[#F7F9FC] p-4">
+          <p className="text-[13px] font-semibold text-[#1A1F36]">
+            Ouverture &amp; Anti-fraude Espèces (Cash)
+          </p>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-[13px] font-medium text-[#1A1F36]">
+                <input
+                  type="checkbox"
+                  checked={profile.isOpen}
+                  onChange={(e) => setProfile((p) => ({ ...p, isOpen: e.target.checked }))}
+                />
+                Boutique ouverte aux commandes WhatsApp
+              </label>
+              <FormField label="Horaires affichés si fermé (optionnel)" htmlFor="s-hours">
+                <Input
+                  id="s-hours"
+                  placeholder="Lun–Dim : 10h00 – 22h30"
+                  value={profile.openingHoursText}
+                  onChange={(e) =>
+                    setProfile((p) => ({ ...p, openingHoursText: e.target.value }))
+                  }
+                />
+              </FormField>
+            </div>
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-[13px] font-medium text-[#1A1F36]">
+                <input
+                  type="checkbox"
+                  checked={profile.requireMomoFirstOrder}
+                  onChange={(e) =>
+                    setProfile((p) => ({ ...p, requireMomoFirstOrder: e.target.checked }))
+                  }
+                />
+                Exiger Mobile Money sur la 1ʳᵉ commande client
+              </label>
+              <FormField
+                label={`Plafond Cash maximum (${profile.currency || 'FCFA'}, optionnel)`}
+                htmlFor="s-maxcash"
+              >
+                <Input
+                  id="s-maxcash"
+                  type="number"
+                  min={0}
+                  placeholder="Ex: 15000 (vide = illimité)"
+                  value={profile.maxCashOrderAmount}
+                  onChange={(e) =>
+                    setProfile((p) => ({ ...p, maxCashOrderAmount: e.target.value }))
+                  }
+                />
+              </FormField>
+            </div>
+          </div>
         </div>
 
         <div className="flex justify-end border-t border-[#E5E7EB] pt-4">
@@ -369,6 +438,14 @@ function StoreSettingsPage() {
               placeholder="+237 6XX XX XX XX"
               value={wa.displayPhone}
               onChange={(e) => setWa((w) => ({ ...w, displayPhone: e.target.value }))}
+            />
+          </FormField>
+          <FormField label="WhatsApp Flow ID (optionnel)" htmlFor="wa-flow">
+            <Input
+              id="wa-flow"
+              placeholder="ID du Flow Meta (Lot 3)"
+              value={wa.flowId}
+              onChange={(e) => setWa((w) => ({ ...w, flowId: e.target.value }))}
             />
           </FormField>
         </div>

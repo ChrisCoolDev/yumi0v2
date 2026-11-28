@@ -53,6 +53,7 @@ export const getStoreOverviewFn = createServerFn({ method: 'GET' })
           phoneNumberId: schema.whatsappAccounts.phoneNumberId,
           wabaId: schema.whatsappAccounts.wabaId,
           displayPhone: schema.whatsappAccounts.displayPhone,
+          flowId: schema.whatsappAccounts.flowId,
           status: schema.whatsappAccounts.status,
         })
         .from(schema.whatsappAccounts)
@@ -136,6 +137,10 @@ export const getStoreOverviewFn = createServerFn({ method: 'GET' })
         ownerPhone: merchant.ownerPhone,
         status: merchant.status,
         testMode: merchant.testMode,
+        isOpen: merchant.isOpen,
+        openingHoursText: merchant.openingHoursText ?? '',
+        maxCashOrderAmount: merchant.maxCashOrderAmount ?? null,
+        requireMomoFirstOrder: merchant.requireMomoFirstOrder,
       },
       whatsapp: waAccount
         ? {
@@ -143,6 +148,7 @@ export const getStoreOverviewFn = createServerFn({ method: 'GET' })
             phoneNumberId: waAccount.phoneNumberId,
             wabaId: waAccount.wabaId ?? '',
             displayPhone: waAccount.displayPhone ?? '',
+            flowId: waAccount.flowId ?? '',
             status: waAccount.status,
           }
         : {
@@ -150,6 +156,7 @@ export const getStoreOverviewFn = createServerFn({ method: 'GET' })
             phoneNumberId: '',
             wabaId: '',
             displayPhone: '',
+            flowId: '',
             status: 'inactive',
           },
       payment: payAccount
@@ -220,6 +227,10 @@ export const updateStoreProfileFn = createServerFn({ method: 'POST' })
         language: data.language,
         ownerPhone: data.ownerPhone,
         testMode: data.testMode,
+        isOpen: data.isOpen,
+        openingHoursText: data.openingHoursText || null,
+        maxCashOrderAmount: data.maxCashOrderAmount ?? null,
+        requireMomoFirstOrder: data.requireMomoFirstOrder,
         updatedAt: new Date(),
       })
       .where(eq(schema.merchants.id, merchant.id))
@@ -364,6 +375,7 @@ export const saveStoreWhatsAppConfigFn = createServerFn({ method: 'POST' })
           accessTokenEnc,
           wabaId: data.wabaId || null,
           displayPhone: data.displayPhone || null,
+          flowId: data.flowId || null,
           status: 'active',
           updatedAt: new Date(),
         })
@@ -380,6 +392,7 @@ export const saveStoreWhatsAppConfigFn = createServerFn({ method: 'POST' })
         accessTokenEnc,
         wabaId: data.wabaId || null,
         displayPhone: data.displayPhone || null,
+        flowId: data.flowId || null,
         status: 'active',
       })
     }
@@ -419,6 +432,7 @@ export const getStoreCatalogFn = createServerFn({ method: 'GET' })
       id: cat.id,
       name: cat.name,
       nameEn: cat.nameEn ?? '',
+      imageThumbBase64: cat.imageThumbBase64 ?? '',
       sortOrder: cat.sortOrder,
       products: (byCat.get(cat.id) ?? []).map((p) => ({
         id: p.id,
@@ -428,6 +442,8 @@ export const getStoreCatalogFn = createServerFn({ method: 'GET' })
         nameEn: p.nameEn ?? '',
         description: p.description ?? '',
         price: p.price,
+        imageThumbBase64: p.imageThumbBase64 ?? '',
+        options: p.options ?? [],
         isActive: p.isActive,
         sortOrder: p.sortOrder,
       })),
@@ -446,6 +462,7 @@ export const saveCategoryFn = createServerFn({ method: 'POST' })
         .set({
           name: data.name,
           nameEn: data.nameEn || null,
+          imageThumbBase64: data.imageThumbBase64 || null,
           sortOrder: data.sortOrder,
           updatedAt: new Date(),
         })
@@ -467,6 +484,7 @@ export const saveCategoryFn = createServerFn({ method: 'POST' })
         merchantId: merchant.id,
         name: data.name,
         nameEn: data.nameEn || null,
+        imageThumbBase64: data.imageThumbBase64 || null,
         sortOrder: data.sortOrder,
       })
       .returning()
@@ -527,6 +545,8 @@ export const saveProductFn = createServerFn({ method: 'POST' })
           nameEn: data.nameEn || null,
           description: data.description || null,
           price: data.price,
+          imageThumbBase64: data.imageThumbBase64 || null,
+          options: data.options ?? [],
           isActive: data.isActive,
           sortOrder: data.sortOrder,
           updatedAt: new Date(),
@@ -557,6 +577,8 @@ export const saveProductFn = createServerFn({ method: 'POST' })
         nameEn: data.nameEn || null,
         description: data.description || null,
         price: data.price,
+        imageThumbBase64: data.imageThumbBase64 || null,
+        options: data.options ?? [],
         isActive: data.isActive,
         sortOrder: data.sortOrder,
       })
@@ -893,6 +915,8 @@ export const getStoreOrdersFn = createServerFn({ method: 'GET' })
         unitPrice: number
         quantity: number
         subtotal: number
+        selectedOptions: (typeof itemsRows)[number]['selectedOptions']
+        note: string | null
       }>
     >()
     for (const item of itemsRows) {
@@ -904,6 +928,8 @@ export const getStoreOrdersFn = createServerFn({ method: 'GET' })
         unitPrice: item.unitPrice,
         quantity: item.quantity,
         subtotal: item.subtotal,
+        selectedOptions: item.selectedOptions ?? [],
+        note: item.note ?? null,
       })
       itemsByOrder.set(item.orderId, list)
     }
@@ -930,6 +956,9 @@ export const getStoreOrdersFn = createServerFn({ method: 'GET' })
         customerName: o.customerName ?? 'Client',
         customerPaymentPhone: o.customerPaymentPhone,
         customerAddress: o.customerAddress,
+        deliveryLat: o.deliveryLat,
+        deliveryLng: o.deliveryLng,
+        scheduledFor: o.scheduledFor,
         collectionMode: o.collectionMode,
         status: o.status,
         paymentMethod: o.paymentMethod ?? 'cash',
@@ -1054,11 +1083,16 @@ export const markStoreOrderReadyFn = createServerFn({ method: 'POST' })
           clientPhone: order.customerPhone,
           clientName: order.customerName,
           address: order.customerAddress,
+          deliveryLat: order.deliveryLat,
+          deliveryLng: order.deliveryLng,
+          scheduledFor: order.scheduledFor,
           items: orderItems.map((i) => ({
             productNumber: i.productNumber,
             name: i.name,
             unitPrice: i.unitPrice,
             quantity: i.quantity,
+            selectedOptions: i.selectedOptions ?? [],
+            note: i.note ?? null,
           })),
           deliveryFee: order.deliveryFee,
           total: order.total,
@@ -1154,11 +1188,16 @@ export const assignStoreOrderDriverFn = createServerFn({ method: 'POST' })
           clientPhone: order.customerPhone,
           clientName: order.customerName,
           address: order.customerAddress,
+          deliveryLat: order.deliveryLat,
+          deliveryLng: order.deliveryLng,
+          scheduledFor: order.scheduledFor,
           items: orderItems.map((i) => ({
             productNumber: i.productNumber,
             name: i.name,
             unitPrice: i.unitPrice,
             quantity: i.quantity,
+            selectedOptions: i.selectedOptions ?? [],
+            note: i.note ?? null,
           })),
           deliveryFee: order.deliveryFee,
           total: order.total,
@@ -1192,6 +1231,14 @@ export const markStoreOrderDeliveredFn = createServerFn({ method: 'POST' })
     const { merchant } = await requireMerchantAccess(getRequestHeaders(), data.slug)
     const { appEnv, db } = getEnvAndDb()
 
+    const [existingOrder] = await db
+      .select()
+      .from(schema.orders)
+      .where(and(eq(schema.orders.id, data.orderId), eq(schema.orders.merchantId, merchant.id)))
+      .limit(1)
+
+    if (!existingOrder) throw new Error('Commande introuvable.')
+
     const [order] = await db
       .update(schema.orders)
       .set({ status: 'delivered', updatedAt: new Date() })
@@ -1209,6 +1256,21 @@ export const markStoreOrderDeliveredFn = createServerFn({ method: 'POST' })
           eq(schema.deliveries.orderNumber, order.orderNumber),
         ),
       )
+
+    if (existingOrder.status !== 'delivered') {
+      await db
+        .update(schema.customers)
+        .set({
+          completedOrdersCount: sql`${schema.customers.completedOrdersCount} + 1`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(schema.customers.merchantId, merchant.id),
+            eq(schema.customers.phone, order.customerPhone),
+          ),
+        )
+    }
 
     const waCtx = await buildWhatsAppContextForMerchant(db, merchant.id, appEnv)
     if (waCtx) {

@@ -1,5 +1,31 @@
 import { z } from 'zod'
 import { normalizePhone } from './phone'
+import { productOptionGroupSchema } from './product-options'
+
+export const optionalThumbBase64Schema = z
+  .string()
+  .optional()
+  .default('')
+  .transform((val, ctx) => {
+    const trimmed = val.trim()
+    if (!trimmed) return ''
+    const cleaned = trimmed.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '')
+    if (cleaned.length > 40_000) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'La miniature est trop volumineuse (max 25 Ko).',
+      })
+      return z.NEVER
+    }
+    if (!/^[A-Za-z0-9+/=]+$/.test(cleaned)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Format Base64 invalide pour la miniature.',
+      })
+      return z.NEVER
+    }
+    return cleaned
+  })
 
 export const slugSchema = z
   .string()
@@ -71,6 +97,13 @@ export const updateStoreProfileSchema = z.object({
   language: z.enum(['fr', 'en']).optional().default('fr'),
   ownerPhone: optionalPhoneSchema,
   testMode: z.boolean().optional().default(true),
+  isOpen: z.boolean().optional().default(true),
+  openingHoursText: z.string().trim().max(200).optional().default(''),
+  maxCashOrderAmount: z.preprocess(
+    (v) => (v === '' || v === null || v === undefined ? null : v),
+    z.coerce.number().int().min(0).nullable(),
+  ),
+  requireMomoFirstOrder: z.boolean().optional().default(false),
 })
 
 export const saveNotchPaySchema = z.object({
@@ -119,6 +152,7 @@ export const saveWhatsAppSchema = z.object({
   accessToken: z.string().trim().optional().default(''),
   wabaId: z.string().trim().optional().default(''),
   displayPhone: z.string().trim().optional().default(''),
+  flowId: z.string().trim().max(100).optional().default(''),
 })
 
 export function validateWhatsAppToken(
@@ -139,6 +173,7 @@ export const saveCategorySchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().trim().min(1, 'Le nom de la categorie est requis.').max(100),
   nameEn: z.string().trim().max(100).optional().default(''),
+  imageThumbBase64: optionalThumbBase64Schema,
   sortOrder: z.coerce.number().int().min(0).optional().default(0),
 })
 
@@ -150,6 +185,8 @@ export const saveProductSchema = z.object({
   nameEn: z.string().trim().max(120).optional().default(''),
   description: z.string().trim().max(500).optional().default(''),
   price: z.coerce.number().int().min(0, 'Le prix doit etre positif ou nul.'),
+  imageThumbBase64: optionalThumbBase64Schema,
+  options: z.array(productOptionGroupSchema).max(10).optional().default([]),
   isActive: z.boolean().optional().default(true),
   sortOrder: z.coerce.number().int().min(0).optional().default(0),
 })

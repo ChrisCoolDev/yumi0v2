@@ -1,11 +1,13 @@
 import { and, asc, eq } from 'drizzle-orm'
 import { schema, type Database } from '@/db'
+import type { ProductOptionGroup } from '@/lib/product-options'
 import { formatPrice, t, type Lang } from './i18n'
 
 export interface CatalogCategory {
   id: string
   name: string
   nameEn: string | null
+  imageThumbBase64?: string | null
   sortOrder: number
 }
 
@@ -17,6 +19,8 @@ export interface CatalogProduct {
   nameEn: string | null
   description: string | null
   price: number
+  imageThumbBase64?: string | null
+  options?: ProductOptionGroup[]
   sortOrder: number
 }
 
@@ -35,6 +39,7 @@ export async function loadMerchantCatalog(
         id: schema.productCategories.id,
         name: schema.productCategories.name,
         nameEn: schema.productCategories.nameEn,
+        imageThumbBase64: schema.productCategories.imageThumbBase64,
         sortOrder: schema.productCategories.sortOrder,
       })
       .from(schema.productCategories)
@@ -49,6 +54,8 @@ export async function loadMerchantCatalog(
         nameEn: schema.products.nameEn,
         description: schema.products.description,
         price: schema.products.price,
+        imageThumbBase64: schema.products.imageThumbBase64,
+        options: schema.products.options,
         sortOrder: schema.products.sortOrder,
       })
       .from(schema.products)
@@ -73,6 +80,8 @@ export async function findActiveProductByNumber(
       nameEn: schema.products.nameEn,
       description: schema.products.description,
       price: schema.products.price,
+      imageThumbBase64: schema.products.imageThumbBase64,
+      options: schema.products.options,
       sortOrder: schema.products.sortOrder,
     })
     .from(schema.products)
@@ -158,6 +167,11 @@ export function getCategoryProductsText(
     if (p.description?.trim()) {
       lines.push(`  _${p.description.trim()}_`)
     }
+    const groups = p.options ?? []
+    if (groups.length > 0) {
+      const titles = groups.map((g) => g.title).join(', ')
+      lines.push(`  _${lang === 'en' ? 'Options' : 'Options'} : ${titles}_`)
+    }
   }
   lines.push('')
   lines.push(
@@ -188,7 +202,27 @@ export function getCompactCatalogForLLM(
     .map((p) => {
       const catName = catMap.get(p.categoryId) ?? ''
       const desc = p.description ? ` (${p.description})` : ''
-      return `[#${p.productNumber}] ${localizedProductName(p, lang)} (${catName}) — ${formatPrice(p.price, currency)}${desc}`
+      const groups = p.options ?? []
+      const optionsText =
+        groups.length > 0
+          ? ' | Options: ' +
+            groups
+              .map((g) => {
+                const reqLabel = g.required
+                  ? lang === 'en'
+                    ? 'required'
+                    : 'obligatoire'
+                  : lang === 'en'
+                    ? 'optional'
+                    : 'optionnel'
+                const choices = g.choices
+                  .map((c) => `${c.label} (+${formatPrice(c.priceDelta, currency)})`)
+                  .join(', ')
+                return `${g.title} (${reqLabel}): ${choices}`
+              })
+              .join(' ; ')
+          : ''
+      return `[#${p.productNumber}] ${localizedProductName(p, lang)} (${catName}) — ${formatPrice(p.price, currency)}${desc}${optionsText}`
     })
     .join('\n')
 }

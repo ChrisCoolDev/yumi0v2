@@ -1,4 +1,5 @@
 import { logger } from '@/lib/logger'
+import { formatItemModifiersText, type SelectedOption } from '@/lib/product-options'
 import { sendTextMessage, type WhatsAppCredentials } from '../providers/whatsapp'
 import type { ResolvedWhatsAppTenant } from '../whatsapp-tenant'
 import type { CartItemRow } from './cart'
@@ -54,9 +55,11 @@ export async function notifyMerchantNewOrder(
   if (!tenant.merchant.ownerPhone) return
 
   const currency = tenant.merchant.currency
-  const itemLines = items.map(
-    (i) => `• ${i.name} × ${i.quantity} (${formatPrice(i.unitPrice * i.quantity, currency)})`,
-  )
+  const itemLines = items.map((i) => {
+    const mods = formatItemModifiersText(i.selectedOptions, i.note)
+    const modSuffix = mods ? ` (${mods})` : ''
+    return `• ${i.name}${modSuffix} × ${i.quantity} (${formatPrice(i.unitPrice * i.quantity, currency)})`
+  })
 
   const gpsLine =
     order.deliveryLat && order.deliveryLng
@@ -94,13 +97,24 @@ export async function notifyDriverAssigned(
     deliveryLat?: string | null
     deliveryLng?: string | null
     scheduledFor?: string | null
-    items: Array<{ productNumber: number; name: string; unitPrice: number; quantity: number }>
+    items: Array<{
+      productNumber: number
+      name: string
+      unitPrice: number
+      quantity: number
+      selectedOptions?: SelectedOption[]
+      note?: string | null
+    }>
     total: number
     paymentMethod: string | null
   },
 ): Promise<void> {
   const currency = tenant.merchant.currency
-  const itemLines = delivery.items.map((i) => `• ${i.name} × ${i.quantity}`)
+  const itemLines = delivery.items.map((i) => {
+    const mods = formatItemModifiersText(i.selectedOptions, i.note)
+    const modSuffix = mods ? ` (${mods})` : ''
+    return `• ${i.name}${modSuffix} × ${i.quantity}`
+  })
   const gpsLine =
     delivery.deliveryLat && delivery.deliveryLng
       ? `📍 Google Maps : https://maps.google.com/?q=${delivery.deliveryLat},${delivery.deliveryLng}`

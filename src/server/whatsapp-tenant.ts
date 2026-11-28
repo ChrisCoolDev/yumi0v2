@@ -13,11 +13,16 @@ export interface ResolvedWhatsAppTenant {
     ownerPhone: string | null
     status: string
     testMode: boolean
+    isOpen: boolean
+    openingHoursText: string | null
+    maxCashOrderAmount: number | null
+    requireMomoFirstOrder: boolean
   }
   whatsapp: {
     phoneNumberId: string
     accessToken: string
     wabaId: string | null
+    flowId: string | null
   }
   drivers: Array<{
     id: string
@@ -107,11 +112,16 @@ export async function resolveTenantByPhoneNumberId(
       ownerPhone: row.merchant.ownerPhone,
       status: row.merchant.status,
       testMode: row.merchant.testMode,
+      isOpen: row.merchant.isOpen,
+      openingHoursText: row.merchant.openingHoursText,
+      maxCashOrderAmount: row.merchant.maxCashOrderAmount,
+      requireMomoFirstOrder: row.merchant.requireMomoFirstOrder,
     },
     whatsapp: {
       phoneNumberId: row.wa.phoneNumberId,
       accessToken,
       wabaId: row.wa.wabaId,
+      flowId: row.wa.flowId,
     },
     drivers,
     paymentConfig: pay

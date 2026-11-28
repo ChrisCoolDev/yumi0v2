@@ -14,6 +14,7 @@ import {
   type BadgeVariant,
   type DataTableColumn,
 } from '@/components/ui'
+import { formatItemModifiersText } from '@/lib/product-options'
 import {
   assignStoreOrderDriverFn,
   cancelStoreOrderFn,
@@ -433,10 +434,21 @@ function StoreOrdersPage() {
                 <p className="text-[11px] text-[#697386]">Mode &amp; Adresse</p>
                 <p className="font-medium text-[#1A1F36]">
                   {selectedOrder.collectionMode === 'pickup' ? 'A emporter' : 'Livraison'}
+                  {selectedOrder.scheduledFor ? ` · ${selectedOrder.scheduledFor}` : ''}
                 </p>
                 <p className="text-[12px] text-[#697386]">
                   {selectedOrder.customerAddress ?? '-'}
                 </p>
+                {selectedOrder.deliveryLat && selectedOrder.deliveryLng && (
+                  <a
+                    href={`https://maps.google.com/?q=${selectedOrder.deliveryLat},${selectedOrder.deliveryLng}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-0.5 inline-block text-[11px] font-medium text-[#635BFF] hover:underline"
+                  >
+                    📍 Ouvrir dans Google Maps
+                  </a>
+                )}
               </div>
               <div>
                 <p className="text-[11px] text-[#697386]">Telephone paiement</p>
@@ -457,17 +469,23 @@ function StoreOrdersPage() {
                 Articles
               </p>
               <div className="divide-y divide-[#E5E7EB] rounded-[6px] border border-[#E5E7EB]">
-                {selectedOrder.items.map((item) => (
-                  <div key={item.id} className="flex items-center justify-between px-3 py-2">
-                    <div>
-                      <span className="font-medium text-[#1A1F36]">{item.name}</span>
-                      <span className="ml-2 text-[#697386]">× {item.quantity}</span>
+                {selectedOrder.items.map((item) => {
+                  const mods = formatItemModifiersText(item.selectedOptions, item.note)
+                  return (
+                    <div key={item.id} className="flex items-start justify-between px-3 py-2">
+                      <div>
+                        <div>
+                          <span className="font-medium text-[#1A1F36]">{item.name}</span>
+                          <span className="ml-2 text-[#697386]">× {item.quantity}</span>
+                        </div>
+                        {mods && <p className="mt-0.5 text-[11px] text-[#697386]">{mods}</p>}
+                      </div>
+                      <span className="font-medium text-[#1A1F36] tabular-nums">
+                        {item.subtotal.toLocaleString('fr-FR')} {merchant.currency}
+                      </span>
                     </div>
-                    <span className="font-medium text-[#1A1F36] tabular-nums">
-                      {item.subtotal.toLocaleString('fr-FR')} {merchant.currency}
-                    </span>
-                  </div>
-                ))}
+                  )
+                })}
                 <div className="flex items-center justify-between bg-[#F7F9FC] px-3 py-2 text-[#697386]">
                   <span>Frais de livraison</span>
                   <span className="tabular-nums">
