@@ -42,6 +42,9 @@ export async function notifyMerchantNewOrder(
     customerPhone: string
     customerName: string | null
     customerAddress: string | null
+    deliveryLat?: string | null
+    deliveryLng?: string | null
+    scheduledFor?: string | null
     collectionMode: string
     paymentMethod: string | null
     total: number
@@ -55,11 +58,18 @@ export async function notifyMerchantNewOrder(
     (i) => `• ${i.name} × ${i.quantity} (${formatPrice(i.unitPrice * i.quantity, currency)})`,
   )
 
+  const gpsLine =
+    order.deliveryLat && order.deliveryLng
+      ? `📍 GPS : https://maps.google.com/?q=${order.deliveryLat},${order.deliveryLng}`
+      : null
+
   const lines = [
     `🔔 *Nouvelle commande ${order.orderNumber}*`,
     `Client : ${order.customerName || 'Client'} (+${order.customerPhone})`,
     `Mode : ${order.collectionMode === 'pickup' ? 'À emporter' : 'Livraison'}`,
+    order.scheduledFor ? `🕒 Créneau : ${order.scheduledFor}` : null,
     order.customerAddress ? `Adresse : ${order.customerAddress}` : null,
+    gpsLine,
     `Paiement : ${order.paymentMethod ?? '-'}`,
     '',
     ...itemLines,
@@ -81,6 +91,9 @@ export async function notifyDriverAssigned(
     clientName: string | null
     clientPhone: string
     address: string | null
+    deliveryLat?: string | null
+    deliveryLng?: string | null
+    scheduledFor?: string | null
     items: Array<{ productNumber: number; name: string; unitPrice: number; quantity: number }>
     total: number
     paymentMethod: string | null
@@ -88,17 +101,23 @@ export async function notifyDriverAssigned(
 ): Promise<void> {
   const currency = tenant.merchant.currency
   const itemLines = delivery.items.map((i) => `• ${i.name} × ${i.quantity}`)
+  const gpsLine =
+    delivery.deliveryLat && delivery.deliveryLng
+      ? `📍 Google Maps : https://maps.google.com/?q=${delivery.deliveryLat},${delivery.deliveryLng}`
+      : null
 
   const lines = [
     `🛵 *Nouvelle course ${delivery.orderNumber}* — ${tenant.merchant.name}`,
     `Client : ${delivery.clientName || 'Client'} (+${delivery.clientPhone})`,
+    delivery.scheduledFor ? `🕒 Créneau : ${delivery.scheduledFor}` : null,
     `Adresse : ${delivery.address || 'À préciser'}`,
+    gpsLine,
     `Paiement : ${delivery.paymentMethod === 'cash' ? `Espèces à encaisser (${formatPrice(delivery.total, currency)})` : `Déjà réglé (${formatPrice(delivery.total, currency)})`}`,
     '',
     ...itemLines,
     '',
     'Commandes : *pris*, *arrivé*, *livré*, ou *problème <raison>*',
-  ]
+  ].filter((l): l is string => l !== null)
 
   try {
     await sendTextMessage(creds, driverPhone, lines.join('\n'))

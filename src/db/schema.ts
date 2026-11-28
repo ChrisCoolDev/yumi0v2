@@ -257,6 +257,15 @@ export const customers = pgTable(
     phone: text('phone').notNull(),
     pushName: text('push_name'),
     language: text('language').notNull().default('fr'),
+    lastAddress: text('last_address'),
+    lastZoneNumber: integer('last_zone_number'),
+    lastZoneName: text('last_zone_name'),
+    lastLat: text('last_lat'),
+    lastLng: text('last_lng'),
+    lastPaymentMethod: text('last_payment_method'),
+    lastPaymentPhone: text('last_payment_phone'),
+    completedOrdersCount: integer('completed_orders_count').notNull().default(0),
+    cancelledOrdersCount: integer('cancelled_orders_count').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -350,6 +359,9 @@ export const orders = pgTable(
     customerName: text('customer_name'),
     customerPaymentPhone: text('customer_payment_phone'),
     customerAddress: text('customer_address'),
+    deliveryLat: text('delivery_lat'),
+    deliveryLng: text('delivery_lng'),
+    scheduledFor: text('scheduled_for'),
     collectionMode: text('collection_mode').notNull().default('delivery'), // 'delivery' | 'pickup'
     status: text('status').notNull().default('pending'),
     paymentMethod: text('payment_method'), // 'mtn' | 'orange' | 'cash'
@@ -420,6 +432,9 @@ export const deliveries = pgTable(
     clientPhone: text('client_phone').notNull(),
     clientName: text('client_name'),
     address: text('address'),
+    deliveryLat: text('delivery_lat'),
+    deliveryLng: text('delivery_lng'),
+    scheduledFor: text('scheduled_for'),
     items: jsonb('items')
       .$type<Array<{ productNumber: number; name: string; unitPrice: number; quantity: number }>>()
       .notNull()

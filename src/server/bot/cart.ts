@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, ne, sql } from 'drizzle-orm'
 import { schema, type Database } from '@/db'
 import type { ResolvedWhatsAppTenant } from '../whatsapp-tenant'
 import { findActiveProductByNumber } from './catalog'
@@ -228,6 +228,8 @@ export function formatInvoiceSummary(params: {
   paymentMethod?: 'mtn' | 'orange' | 'cash'
   address?: string
   zoneName?: string
+  scheduledFor?: string
+  hasGps?: boolean
   currency: string
   lang: Lang
 }): string {
@@ -239,6 +241,8 @@ export function formatInvoiceSummary(params: {
     paymentMethod,
     address,
     zoneName,
+    scheduledFor,
+    hasGps,
     currency,
     lang,
   } = params
@@ -254,7 +258,7 @@ export function formatInvoiceSummary(params: {
         )}`,
     ),
     '',
-    `${lang === 'en' ? 'Mode' : 'Mode'} : ${
+    `Mode : ${
       collectionMode === 'pickup'
         ? lang === 'en'
           ? 'Pickup'
@@ -265,12 +269,24 @@ export function formatInvoiceSummary(params: {
     }`,
   ]
 
+  if (scheduledFor) {
+    lines.push(
+      `${lang === 'en' ? 'When' : 'Créneau'} : ${
+        scheduledFor === 'ASAP'
+          ? lang === 'en'
+            ? 'Now (ASAP)'
+            : 'Maintenant (ASAP)'
+          : scheduledFor
+      }`,
+    )
+  }
+
   if (collectionMode === 'delivery') {
     if (zoneName) {
       lines.push(`${lang === 'en' ? 'Zone' : 'Secteur'} : ${zoneName}`)
     }
     if (address) {
-      lines.push(`${lang === 'en' ? 'Address' : 'Adresse'} : ${address}`)
+      lines.push(`${lang === 'en' ? 'Address' : 'Adresse'} : ${address}${hasGps ? ' (📍 GPS)' : ''}`)
     }
     lines.push(
       `${lang === 'en' ? 'Delivery fee' : 'Frais de livraison'} : ${formatPrice(
@@ -292,8 +308,65 @@ export function formatInvoiceSummary(params: {
     lines.push(`${lang === 'en' ? 'Payment' : 'Paiement'} : ${methodLabel}`)
   }
 
-  lines.push(`*${lang === 'en' ? 'Total' : 'Total'} : ${formatPrice(total, currency)}*`)
+  lines.push(`*Total : ${formatPrice(total, currency)}*`)
   return lines.join('\n')
+}
+
+export async function reorderLastOrderToCart(
+  db: Database,
+  merchantId: string,
+  customerPhone: string,
+): Promise<
+  | { ok: true; addedCount: number; orderNumber: string; subtotal: number }
+  | { ok: false; reason: 'no_previous_order' | 'items_unavailable' }
+> {
+  const [lastOrder] = await db
+    .select({ id: schema.orders.id, orderNumber: schema.orders.orderNumber })
+    .from(schema.orders)
+    .where(
+      and(
+        eq(schema.orders.merchantId, merchantId),
+        eq(schema.orders.customerPhone, customerPhone),
+        ne(schema.orders.status, 'cancelled'),
+      ),
+    )
+    .orderBy(desc(schema.orders.createdAt))
+    .limit(1)
+
+  if (!lastOrder) {
+    return { ok: false, reason: 'no_previous_order' }
+  }
+
+  const prevItems = await db
+    .select({
+      productNumber: schema.orderItems.productNumber,
+      quantity: schema.orderItems.quantity,
+    })
+    .from(schema.orderItems)
+    .where(eq(schema.orderItems.orderId, lastOrder.id))
+
+  if (prevItems.length === 0) {
+    return { ok: false, reason: 'items_unavailable' }
+  }
+
+  await clearCart(db, merchantId, customerPhone)
+  let addedCount = 0
+  for (const item of prevItems) {
+    const res = await addCartItem(db, merchantId, customerPhone, item.productNumber, item.quantity)
+    if (res.ok) addedCount++
+  }
+
+  if (addedCount === 0) {
+    return { ok: false, reason: 'items_unavailable' }
+  }
+
+  const snapshot = await getCartWithItems(db, merchantId, customerPhone)
+  return {
+    ok: true,
+    addedCount,
+    orderNumber: lastOrder.orderNumber,
+    subtotal: snapshot.subtotal,
+  }
 }
 
 export async function createOrderFromCart(
@@ -306,6 +379,9 @@ export async function createOrderFromCart(
     paymentMethod: 'mtn' | 'orange' | 'cash'
     paymentPhone?: string
     address?: string
+    deliveryLat?: string | null
+    deliveryLng?: string | null
+    scheduledFor?: string | null
     deliveryFee: number
   },
 ) {
@@ -317,6 +393,9 @@ export async function createOrderFromCart(
     paymentMethod,
     paymentPhone,
     address,
+    deliveryLat,
+    deliveryLng,
+    scheduledFor,
     deliveryFee,
   } = params
 
@@ -355,6 +434,9 @@ export async function createOrderFromCart(
       customerName,
       customerPaymentPhone: paymentPhone ?? customerPhone,
       customerAddress: collectionMode === 'delivery' ? address ?? null : 'Retrait sur place',
+      deliveryLat: collectionMode === 'delivery' ? deliveryLat ?? null : null,
+      deliveryLng: collectionMode === 'delivery' ? deliveryLng ?? null : null,
+      scheduledFor: scheduledFor ?? 'ASAP',
       collectionMode,
       status,
       paymentMethod,
@@ -392,6 +474,9 @@ export async function createOrderFromCart(
         clientPhone: customerPhone,
         clientName: customerName,
         address: collectionMode === 'delivery' ? address ?? null : 'Retrait sur place',
+        deliveryLat: collectionMode === 'delivery' ? deliveryLat ?? null : null,
+        deliveryLng: collectionMode === 'delivery' ? deliveryLng ?? null : null,
+        scheduledFor: scheduledFor ?? 'ASAP',
         items: cart.items.map((item) => ({
           productNumber: item.productNumber,
           name: item.name,

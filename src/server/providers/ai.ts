@@ -19,6 +19,7 @@ export interface OrderingAgentCallbacks {
   addToCart(productNumber: number, quantity: number): Promise<string>
   removeFromCart(productNumber: number): Promise<string>
   showMenu(): Promise<string>
+  reorderLastOrder(): Promise<string>
   proceedToCheckout(): Promise<string>
   cancelCart(): Promise<string>
 }
@@ -270,6 +271,18 @@ const GEMMA_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'reorder_last_order',
+      description:
+        'Copy all available items from the customer most recent previous order into their current cart when they ask for "same as last time" or "comme la dernière fois".',
+      parameters: {
+        type: 'object',
+        properties: {},
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'proceed_to_checkout',
       description:
         'Start checkout and show the order confirmation summary when the customer says they are done ordering or want to confirm/pay.',
@@ -316,6 +329,11 @@ async function executeToolByName(
   if (name === 'show_menu') {
     emptyToolInputSchema.parse(rawArgs ?? {})
     return callbacks.showMenu()
+  }
+
+  if (name === 'reorder_last_order') {
+    emptyToolInputSchema.parse(rawArgs ?? {})
+    return callbacks.reorderLastOrder()
   }
 
   if (name === 'proceed_to_checkout') {
@@ -440,6 +458,12 @@ async function runGeminiOrderingAgent(params: {
       description: 'Send the formatted product catalog menu to the customer.',
       inputSchema: emptyToolInputSchema,
       execute: async () => callbacks.showMenu(),
+    }),
+    reorder_last_order: tool({
+      description:
+        'Copy all available items from the customer most recent previous order into their current cart when they ask for "same as last time" or "comme la dernière fois".',
+      inputSchema: emptyToolInputSchema,
+      execute: async () => callbacks.reorderLastOrder(),
     }),
     proceed_to_checkout: tool({
       description:

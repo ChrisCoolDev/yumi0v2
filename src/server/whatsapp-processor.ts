@@ -66,7 +66,7 @@ export async function processWhatsAppJob(
       if (typeof bubble === 'string') {
         await sendTextMessage(creds, job.message.from, bubble)
       } else if (bubble.type === 'buttons') {
-        await sendButtonMessage(creds, job.message.from, bubble.body, bubble.buttons)
+        await sendButtonMessage(creds, job.message.from, bubble.body, bubble.buttons, bubble.footer)
       } else if (bubble.type === 'list') {
         await sendListMessage(
           creds,
@@ -74,6 +74,7 @@ export async function processWhatsAppJob(
           bubble.body,
           bubble.buttonText,
           bubble.sections,
+          bubble.footer,
         )
       }
 

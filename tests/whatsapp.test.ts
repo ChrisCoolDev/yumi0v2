@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { hmacSha256Hex } from '../src/lib/crypto'
 import {
+  buildCategoryMenuList,
   buildPaginatedZoneList,
   parseWhatsAppWebhookPayload,
   verifyMetaWebhookSignature,
@@ -152,5 +153,70 @@ describe('WhatsApp webhook verification & parsing', () => {
     expect(countRows(p1.sections)).toBe(10) // 8 zones + prev + next
     expect(countRows(p2.sections)).toBe(9) // 8 remaining zones + prev
     expect(p3.page).toBe(2) // clamped to last page
+  })
+
+  it('parses native WhatsApp GPS location pins and builds compact category menu lists', () => {
+    const locPayload = {
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                metadata: { phone_number_id: 'pnid_1' },
+                contacts: [{ wa_id: '237650123456', profile: { name: 'Paul' } }],
+                messages: [
+                  {
+                    id: 'wamid.loc1',
+                    from: '237650123456',
+                    timestamp: '1700000010',
+                    type: 'location',
+                    location: {
+                      latitude: 4.051056,
+                      longitude: 9.767869,
+                      name: 'Akwa Palace',
+                      address: 'Boulevard de la Liberte, Douala',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    }
+
+    const parsed = parseWhatsAppWebhookPayload(locPayload)
+    expect(parsed).toHaveLength(1)
+    expect(parsed[0]).toMatchObject({
+      type: 'location',
+      location: {
+        latitude: 4.051056,
+        longitude: 9.767869,
+        name: 'Akwa Palace',
+        address: 'Boulevard de la Liberte, Douala',
+      },
+      text: 'Akwa Palace — Boulevard de la Liberte, Douala',
+    })
+
+    const categories = Array.from({ length: 12 }, (_, i) => ({
+      id: `c${i + 1}`,
+      name: `Categorie ${i + 1}`,
+      nameEn: `Category ${i + 1}`,
+    }))
+    const products = categories.map((c) => ({ categoryId: c.id }))
+
+    const menuList = buildCategoryMenuList({
+      categories,
+      products,
+      merchantName: 'Friends Food',
+      lang: 'fr',
+      brandName: 'Yumika',
+    })
+    expect(menuList.buttonText).toBe('Voir le menu')
+    expect(menuList.footer).toBe('powered by Yumika')
+    expect(menuList.sections[0]?.rows).toHaveLength(10)
+    expect(menuList.sections[0]?.rows[9]?.id).toBe('cat_all')
   })
 })

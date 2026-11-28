@@ -8,10 +8,11 @@ export interface ParsedWhatsAppMessage {
   pushName: string
   messageId: string
   timestamp: string
-  type: 'text' | 'audio' | 'image' | 'interactive' | 'unsupported'
+  type: 'text' | 'audio' | 'image' | 'location' | 'interactive' | 'unsupported'
   text: string
   audio?: { id: string; mimeType: string }
   image?: { id: string; caption: string; mimeType?: string }
+  location?: { latitude: number; longitude: number; name?: string; address?: string }
   buttonReply?: { id: string; title: string }
   listReply?: { id: string; title: string; description?: string }
   flowData?: Record<string, unknown>
@@ -164,6 +165,29 @@ export function parseWhatsAppWebhookPayload(body: unknown): ParsedWhatsAppMessag
               mimeType: imgObj.mime_type,
             }
           }
+        } else if (msgType === 'location') {
+          const locObj = rawMsg.location as
+            | { latitude?: unknown; longitude?: unknown; name?: string; address?: string }
+            | undefined
+          const lat = typeof locObj?.latitude === 'number' ? locObj.latitude : Number(locObj?.latitude)
+          const lng =
+            typeof locObj?.longitude === 'number' ? locObj.longitude : Number(locObj?.longitude)
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            parsed.type = 'location'
+            parsed.location = {
+              latitude: lat,
+              longitude: lng,
+              ...(typeof locObj?.name === 'string' && locObj.name.trim()
+                ? { name: locObj.name.trim() }
+                : {}),
+              ...(typeof locObj?.address === 'string' && locObj.address.trim()
+                ? { address: locObj.address.trim() }
+                : {}),
+            }
+            parsed.text =
+              [parsed.location.name, parsed.location.address].filter(Boolean).join(' — ') ||
+              `GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`
+          }
         } else if (msgType === 'interactive') {
           parsed.type = 'interactive'
           const interactive = rawMsg.interactive as
@@ -315,6 +339,75 @@ function groupZonesByQuarter(zones: ZoneItem[], currency: string): InteractiveLi
   return Array.from(groups.entries()).map(([title, rows]) => ({ title, rows }))
 }
 
+export function buildCategoryMenuList(params: {
+  categories: Array<{ id: string; name: string; nameEn: string | null }>
+  products: Array<{ categoryId: string }>
+  merchantName: string
+  lang: 'fr' | 'en'
+  brandName?: string
+}): {
+  body: string
+  buttonText: string
+  footer: string
+  sections: InteractiveListSection[]
+} {
+  const { categories, products, merchantName, lang, brandName = 'Yumika' } = params
+  const countByCat = new Map<string, number>()
+  for (const p of products) {
+    countByCat.set(p.categoryId, (countByCat.get(p.categoryId) ?? 0) + 1)
+  }
+
+  const nonEmpty = categories.filter((c) => (countByCat.get(c.id) ?? 0) > 0)
+  const rows: InteractiveListRow[] = []
+
+  if (nonEmpty.length <= META_MAX_LIST_ROWS) {
+    for (const c of nonEmpty) {
+      const title = lang === 'en' && c.nameEn?.trim() ? c.nameEn.trim() : c.name
+      const count = countByCat.get(c.id) ?? 0
+      rows.push({
+        id: `cat_${c.id}`,
+        title: title.slice(0, 24),
+        description:
+          lang === 'en' ? `${count} item(s)` : `${count} article${count > 1 ? 's' : ''}`,
+      })
+    }
+  } else {
+    for (const c of nonEmpty.slice(0, META_MAX_LIST_ROWS - 1)) {
+      const title = lang === 'en' && c.nameEn?.trim() ? c.nameEn.trim() : c.name
+      const count = countByCat.get(c.id) ?? 0
+      rows.push({
+        id: `cat_${c.id}`,
+        title: title.slice(0, 24),
+        description:
+          lang === 'en' ? `${count} item(s)` : `${count} article${count > 1 ? 's' : ''}`,
+      })
+    }
+    rows.push({
+      id: 'cat_all',
+      title: lang === 'en' ? 'Full menu' : 'Tout le menu',
+      description:
+        lang === 'en'
+          ? `View all ${products.length} items`
+          : `Voir les ${products.length} articles`,
+    })
+  }
+
+  return {
+    body:
+      lang === 'en'
+        ? `Here is the *${merchantName}* menu! Pick a category, or type/voice-note your order directly.`
+        : `Voici le menu de *${merchantName}* ! Choisis une catégorie, ou écris/dicte directement ta commande.`,
+    buttonText: lang === 'en' ? 'View menu' : 'Voir le menu',
+    footer: `powered by ${brandName}`.slice(0, 60),
+    sections: [
+      {
+        title: lang === 'en' ? 'Categories' : 'Catégories',
+        rows,
+      },
+    ],
+  }
+}
+
 // ─── Meta Cloud API HTTP Helpers ──────────────────────────────────────────────
 
 async function sendMetaRequest(
@@ -401,13 +494,16 @@ export async function sendButtonMessage(
   to: string,
   bodyText: string,
   buttons: InteractiveButton[],
+  footer?: string,
 ): Promise<void> {
+  const cleanFooter = footer?.trim()
   await sendMetaRequest(creds, {
     to,
     type: 'interactive',
     interactive: {
       type: 'button',
       body: { text: bodyText },
+      ...(cleanFooter ? { footer: { text: cleanFooter.slice(0, 60) } } : {}),
       action: {
         buttons: buttons.slice(0, 3).map((btn, index) => ({
           type: 'reply',
@@ -427,6 +523,7 @@ export async function sendListMessage(
   bodyText: string,
   buttonText: string,
   sections: InteractiveListSection[],
+  footer?: string,
 ): Promise<void> {
   // Enforce Meta strict limits: max 10 sections and max 10 total rows across all sections
   let remainingRows = META_MAX_LIST_ROWS
@@ -448,12 +545,14 @@ export async function sendListMessage(
     }
   }
 
+  const cleanFooter = footer?.trim()
   await sendMetaRequest(creds, {
     to,
     type: 'interactive',
     interactive: {
       type: 'list',
       body: { text: bodyText },
+      ...(cleanFooter ? { footer: { text: cleanFooter.slice(0, 60) } } : {}),
       action: {
         button: buttonText.slice(0, 20),
         sections: boundedSections,

@@ -104,6 +104,23 @@ const MESSAGES = {
   fr: {
     welcome:
       'Bonjour {name} ! Bienvenue chez *{merchant}*.\nJe suis votre assistant commande. Comment souhaitez-vous recevoir votre commande ?',
+    welcomeLight:
+      'Salut {name} ! Je suis l’assistant IA de *{merchant}*. Tu peux commander par texte ou par vocal :)',
+    askCollectionAfterBasket: 'Super choix ! Tu préfères en livraison ou à emporter ?',
+    askSchedule: 'Tu veux ça pour quand ?',
+    btnAsap: 'Maintenant (ASAP)',
+    btnLater: 'Plus tard',
+    askScheduleTime:
+      'À quelle heure souhaites-tu ta commande ? (ex : _14h30_ ou _dans 45 min_)',
+    scheduleTooShort: 'Précise simplement l’heure souhaitée (ex : _14h30_ ou _ce soir_).',
+    askSavedAddress: 'On livre à ta dernière adresse ?\n📍 *{address}*',
+    btnSameAddress: 'Même adresse',
+    btnNewAddress: 'Nouvelle adresse',
+    askAddressOrGps:
+      'Partage ta *localisation WhatsApp* (📎 → Localisation) ou écris ton repère exact (ex : _Bonapriso, face pharmacie_).',
+    askSavedPhone: 'Utiliser ton numéro {method} habituel (*+{phone}*) ?',
+    btnUseSavedPhone: 'Oui, ce numéro',
+    btnUseWaPhone: 'Mon n° WhatsApp',
     btnDelivery: 'Livraison',
     btnPickup: 'A emporter',
     askModeFallback: 'Choisissez *1* pour Livraison ou *2* pour A emporter.',
@@ -157,6 +174,22 @@ const MESSAGES = {
   en: {
     welcome:
       'Hello {name}! Welcome to *{merchant}*.\nI am your ordering assistant. How would you like to receive your order?',
+    welcomeLight:
+      'Hi {name}! I am the AI assistant for *{merchant}*. You can order by text or voice note :)',
+    askCollectionAfterBasket: 'Great choice! Is that for delivery or pickup?',
+    askSchedule: 'When would you like this?',
+    btnAsap: 'Now (ASAP)',
+    btnLater: 'Later',
+    askScheduleTime: 'What time would you like your order? (e.g. _2:30 PM_ or _in 45 min_)',
+    scheduleTooShort: 'Please share a preferred time (e.g. _2:30 PM_ or _tonight_).',
+    askSavedAddress: 'Deliver to your last saved address?\n📍 *{address}*',
+    btnSameAddress: 'Same address',
+    btnNewAddress: 'New address',
+    askAddressOrGps:
+      'Share your *WhatsApp Location pin* (📎 → Location) or type your exact landmark (e.g. _Bonapriso, opposite pharmacy_).',
+    askSavedPhone: 'Use your saved {method} number (*+{phone}*)?',
+    btnUseSavedPhone: 'Yes, use this',
+    btnUseWaPhone: 'My WhatsApp n°',
     btnDelivery: 'Delivery',
     btnPickup: 'Pickup',
     askModeFallback: 'Please reply *1* for Delivery or *2* for Pickup.',

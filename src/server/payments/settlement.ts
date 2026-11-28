@@ -236,6 +236,9 @@ export async function settleOrderPaymentSuccess(params: {
       clientPhone: updatedOrder.customerPhone,
       clientName: updatedOrder.customerName,
       address: updatedOrder.customerAddress,
+      deliveryLat: updatedOrder.deliveryLat,
+      deliveryLng: updatedOrder.deliveryLng,
+      scheduledFor: updatedOrder.scheduledFor,
       items: items.map((i) => ({
         productNumber: i.productNumber,
         name: i.name,

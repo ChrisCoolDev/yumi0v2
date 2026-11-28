@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, inArray } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm'
 import { schema, type Database } from '@/db'
 import type { AppEnv } from '@/lib/env'
 import { logger } from '@/lib/logger'
 import { normalizePhone } from '@/lib/phone'
 import { classifyUnexpectedInput, runOrderingAgent } from '../providers/ai'
 import {
+  buildCategoryMenuList,
   buildPaginatedZoneList,
   type InteractiveButton,
   type InteractiveListSection,
@@ -20,8 +21,10 @@ import {
   formatInvoiceSummary,
   getCartWithItems,
   removeCartItem,
+  reorderLastOrderToCart,
 } from './cart'
 import {
+  getCategoryProductsText,
   getCompactCatalogForLLM,
   getLocalizedCatalogText,
   loadMerchantCatalog,
@@ -38,23 +41,27 @@ import { initiateMobileMoneyCheckout } from './payment-hook'
 
 export type BotReply =
   | string
-  | { type: 'buttons'; body: string; buttons: InteractiveButton[] }
+  | { type: 'buttons'; body: string; buttons: InteractiveButton[]; footer?: string }
   | {
       type: 'list'
       body: string
       buttonText: string
       sections: InteractiveListSection[]
+      footer?: string
     }
 
 export type SessionStep =
   | 'idle'
-  | 'awaiting_collection_mode'
   | 'ordering'
   | 'awaiting_confirmation'
-  | 'awaiting_payment_method'
-  | 'awaiting_phone'
+  | 'awaiting_collection_mode'
+  | 'awaiting_schedule'
+  | 'awaiting_schedule_time'
+  | 'awaiting_saved_address'
   | 'awaiting_zone'
   | 'awaiting_address'
+  | 'awaiting_payment_method'
+  | 'awaiting_phone'
   | 'awaiting_payment_confirmation'
 
 export interface SessionData {
@@ -65,11 +72,24 @@ export interface SessionData {
   zoneName?: string
   deliveryFee?: number
   address?: string
+  deliveryLat?: string
+  deliveryLng?: string
+  scheduledFor?: string
   zonePage?: number
   pendingText?: string
   pendingOrderId?: string
   pendingOrderNumber?: string
   merchantClientMode?: boolean
+}
+
+export interface CustomerMemory {
+  lastAddress: string | null
+  lastZoneNumber: number | null
+  lastZoneName: string | null
+  lastLat: string | null
+  lastLng: string | null
+  lastPaymentMethod: string | null
+  lastPaymentPhone: string | null
 }
 
 export interface ConversationSessionState {
@@ -188,21 +208,70 @@ async function loadRecentHistory(
     }))
 }
 
+async function loadCustomerRecentOrdersText(
+  db: Database,
+  merchantId: string,
+  customerPhone: string,
+  currency: string,
+): Promise<string> {
+  const recentOrders = await db
+    .select({
+      id: schema.orders.id,
+      orderNumber: schema.orders.orderNumber,
+      total: schema.orders.total,
+    })
+    .from(schema.orders)
+    .where(
+      and(
+        eq(schema.orders.merchantId, merchantId),
+        eq(schema.orders.customerPhone, customerPhone),
+        ne(schema.orders.status, 'cancelled'),
+      ),
+    )
+    .orderBy(desc(schema.orders.createdAt))
+    .limit(2)
+
+  if (recentOrders.length === 0) return '(Aucune commande précédente)'
+
+  const orderIds = recentOrders.map((o) => o.id)
+  const items = await db
+    .select({
+      orderId: schema.orderItems.orderId,
+      name: schema.orderItems.name,
+      quantity: schema.orderItems.quantity,
+    })
+    .from(schema.orderItems)
+    .where(inArray(schema.orderItems.orderId, orderIds))
+
+  return recentOrders
+    .map((o) => {
+      const oItems = items
+        .filter((i) => i.orderId === o.id)
+        .map((i) => `${i.quantity}x ${i.name}`)
+        .join(', ')
+      return `- ${o.orderNumber} (${formatPrice(o.total, currency)}): ${oItems || '-'}`
+    })
+    .join('\n')
+}
+
 function buildOrderingSystemPrompt(params: {
   tenant: ResolvedWhatsAppTenant
+  customerName: string
   catalogText: string
   cartText: string
-  collectionMode: 'delivery' | 'pickup'
+  recentOrdersText: string
+  collectionMode?: 'delivery' | 'pickup'
   lang: Lang
 }): string {
-  const { tenant, catalogText, cartText, collectionMode, lang } = params
+  const { tenant, customerName, catalogText, cartText, recentOrdersText, collectionMode, lang } =
+    params
   const currency = tenant.merchant.currency
 
   if (lang === 'en') {
     return [
-      `You are the friendly WhatsApp ordering assistant for "${tenant.merchant.name}".`,
+      `You are the warm, crisp WhatsApp ordering assistant for "${tenant.merchant.name}".`,
       tenant.merchant.description ? `Store info: ${tenant.merchant.description}` : '',
-      `Currency: ${currency}. Current order mode: ${collectionMode}.`,
+      `Customer: ${customerName}. Currency: ${currency}.${collectionMode ? ` Selected mode: ${collectionMode}.` : ''}`,
       '',
       'AVAILABLE CATALOG:',
       catalogText,
@@ -210,21 +279,26 @@ function buildOrderingSystemPrompt(params: {
       'CURRENT CART:',
       cartText,
       '',
+      'RECENT CUSTOMER ORDERS:',
+      recentOrdersText,
+      '',
       'RULES:',
-      '- Always respond concisely in English, formatted cleanly for WhatsApp.',
-      '- Use tools for EVERY cart action: add_to_cart, remove_from_cart, show_menu, proceed_to_checkout, cancel_cart.',
-      '- Never invent products or prices; only add products present in AVAILABLE CATALOG by their exact #number.',
-      '- When the customer says they are done ordering or want to pay/confirm, call proceed_to_checkout.',
-      '- Never output internal tags, raw JSON, or control tokens.',
+      '- Keep replies short, natural, friendly and WhatsApp-friendly (1-3 concise sentences max, warm tone).',
+      '- Use tools for EVERY cart action: add_to_cart, remove_from_cart, show_menu, reorder_last_order, proceed_to_checkout, cancel_cart.',
+      '- If customer asks for "same as last time", call reorder_last_order.',
+      '- Never invent products or prices; only add items from AVAILABLE CATALOG by exact #number.',
+      '- Gentle upsell: if the cart has food without a drink/side and a drink/side exists in the catalog, you may suggest AT MOST ONE relevant pairing once after adding items — never repeat or push if they decline.',
+      '- When the customer says they are done, want to pay, confirm or checkout, call proceed_to_checkout.',
+      '- Never output raw JSON, internal tags, or control tokens.',
     ]
       .filter(Boolean)
       .join('\n')
   }
 
   return [
-    `Tu es l'assistant de commande WhatsApp chaleureux et efficace de "${tenant.merchant.name}".`,
-    tenant.merchant.description ? `À propos de la boutique : ${tenant.merchant.description}` : '',
-    `Devise : ${currency}. Mode choisi : ${collectionMode === 'pickup' ? 'À emporter' : 'Livraison'}.`,
+    `Tu es l'assistant WhatsApp chaleureux et rapide de "${tenant.merchant.name}".`,
+    tenant.merchant.description ? `Boutique : ${tenant.merchant.description}` : '',
+    `Client : ${customerName}. Devise : ${currency}.${collectionMode ? ` Mode : ${collectionMode === 'pickup' ? 'À emporter' : 'Livraison'}.` : ''}`,
     '',
     'CATALOGUE DISPONIBLE :',
     catalogText,
@@ -232,12 +306,18 @@ function buildOrderingSystemPrompt(params: {
     'PANIER ACTUEL :',
     cartText,
     '',
-    'RÈGLES :',
-    '- Réponds de façon concise et naturelle en français, adaptée à WhatsApp.',
-    '- Utilise les outils (function calling) pour TOUTE action panier : add_to_cart, remove_from_cart, show_menu, proceed_to_checkout, cancel_cart.',
-    '- Ne devine jamais de prix et n’ajoute que des produits du CATALOGUE DISPONIBLE via leur numéro #N.',
-    '- Quand le client veut valider, confirmer ou passer au paiement, appelle proceed_to_checkout.',
-    '- N’affiche jamais de balises internes, JSON brut ou tokens techniques.',
+    'DERNIÈRES COMMANDES DU CLIENT :',
+    recentOrdersText,
+    '',
+    'RÈGLES DE CONVERSATION (style Châtaigne) :',
+    '- Parle de façon courte, chaleureuse et naturelle (tutoie naturellement comme sur WhatsApp, 1 à 3 phrases courtes max, avec 1 emoji discret).',
+    '- Utilise les outils pour TOUTE action : add_to_cart, remove_from_cart, show_menu, reorder_last_order, proceed_to_checkout, cancel_cart.',
+    '- Si le client dit "comme la dernière fois" ou "pareil qu’avant", appelle reorder_last_order.',
+    '- Comprends le langage parlé camerounais/français (plantains, miondo, alloco, ndolè, braisé, sans piment...).',
+    '- Ne devine jamais de prix et n’ajoute que des articles présents dans CATALOGUE DISPONIBLE via leur numéro #N.',
+    '- Suggestion douce (1 seule fois max) : si le client ajoute un plat et n’a pas encore de boisson/accompagnement disponible au menu, tu peux lui en proposer 1 seul brièvement, sans insister s’il passe à la suite.',
+    '- Dès que le client veut valider, payer ou terminer, appelle proceed_to_checkout.',
+    '- N’affiche jamais de JSON brut ni de balises techniques.',
   ]
     .filter(Boolean)
     .join('\n')
@@ -323,6 +403,8 @@ async function moveToConfirmationStep(params: {
     subtotal: cart.subtotal,
     deliveryFee: session.data.deliveryFee ?? 0,
     collectionMode: mode,
+    scheduledFor: session.data.scheduledFor,
+    hasGps: Boolean(session.data.deliveryLat && session.data.deliveryLng),
     currency: tenant.merchant.currency,
     lang,
   })
@@ -347,99 +429,14 @@ async function moveToConfirmationStep(params: {
   ]
 }
 
-async function advanceAfterPaymentMethod(params: {
+async function promptDeliveryZoneOrAddress(params: {
   db: Database
   tenant: ResolvedWhatsAppTenant
-  creds: { phoneNumberId: string; accessToken: string; apiVersion?: string }
   customerPhone: string
-  customerName: string
-  session: ConversationSessionState
-  method: 'mtn' | 'orange' | 'cash'
-  lang: Lang
-  appEnv: AppEnv
-  paymentWorkflow?: Workflow
-}): Promise<BotReply[]> {
-  const {
-    db,
-    tenant,
-    creds,
-    customerPhone,
-    customerName,
-    session,
-    method,
-    lang,
-    appEnv,
-    paymentWorkflow,
-  } = params
-  const nextData: SessionData = { ...session.data, paymentMethod: method }
-
-  if (method === 'mtn' || method === 'orange') {
-    await saveSession(db, tenant.merchant.id, customerPhone, {
-      step: 'awaiting_phone',
-      greeted: true,
-      data: nextData,
-    })
-
-    const methodLabel = method === 'mtn' ? 'MTN MoMo' : 'Orange Money'
-    return [t(lang, 'askPaymentPhone', { method: methodLabel, phone: customerPhone })]
-  }
-
-  return advanceToDeliveryOrFinalize({
-    db,
-    tenant,
-    creds,
-    customerPhone,
-    customerName,
-    data: nextData,
-    lang,
-    appEnv,
-    paymentWorkflow,
-  })
-}
-
-async function advanceToDeliveryOrFinalize(params: {
-  db: Database
-  tenant: ResolvedWhatsAppTenant
-  creds: { phoneNumberId: string; accessToken: string; apiVersion?: string }
-  customerPhone: string
-  customerName: string
   data: SessionData
   lang: Lang
-  appEnv: AppEnv
-  paymentWorkflow?: Workflow
 }): Promise<BotReply[]> {
-  const { db, tenant, creds, customerPhone, customerName, data, lang, appEnv, paymentWorkflow } =
-    params
-  const mode = data.collectionMode ?? 'delivery'
-
-  if (mode === 'pickup') {
-    return finalizeCheckout({
-      db,
-      tenant,
-      creds,
-      customerPhone,
-      customerName,
-      data: { ...data, deliveryFee: 0 },
-      lang,
-      appEnv,
-      paymentWorkflow,
-    })
-  }
-
-  if (data.zoneNumber !== undefined && data.address) {
-    return finalizeCheckout({
-      db,
-      tenant,
-      creds,
-      customerPhone,
-      customerName,
-      data,
-      lang,
-      appEnv,
-      paymentWorkflow,
-    })
-  }
-
+  const { db, tenant, customerPhone, data, lang } = params
   const zones = await loadActiveZones(db, tenant.merchant.id)
   if (zones.length === 0) {
     await saveSession(db, tenant.merchant.id, customerPhone, {
@@ -447,7 +444,7 @@ async function advanceToDeliveryOrFinalize(params: {
       greeted: true,
       data: { ...data, deliveryFee: 0 },
     })
-    return [t(lang, 'askAddress')]
+    return [t(lang, 'askAddressOrGps')]
   }
 
   const page = buildPaginatedZoneList(zones, data.zonePage ?? 0, lang, tenant.merchant.currency)
@@ -465,6 +462,250 @@ async function advanceToDeliveryOrFinalize(params: {
       sections: page.sections,
     },
   ]
+}
+
+async function promptOrAutoAdvancePayment(params: {
+  db: Database
+  tenant: ResolvedWhatsAppTenant
+  creds: { phoneNumberId: string; accessToken: string; apiVersion?: string }
+  customerPhone: string
+  customerName: string
+  data: SessionData
+  customerMemory?: CustomerMemory
+  lang: Lang
+  appEnv: AppEnv
+  paymentWorkflow?: Workflow
+}): Promise<BotReply[]> {
+  const {
+    db,
+    tenant,
+    creds,
+    customerPhone,
+    customerName,
+    data,
+    customerMemory,
+    lang,
+    appEnv,
+    paymentWorkflow,
+  } = params
+
+  const paymentPrompt = buildPaymentMethodReply(tenant, lang)
+  if (paymentPrompt.singleMethod) {
+    return advanceAfterPaymentMethod({
+      db,
+      tenant,
+      creds,
+      customerPhone,
+      customerName,
+      data,
+      customerMemory,
+      method: paymentPrompt.singleMethod,
+      lang,
+      appEnv,
+      paymentWorkflow,
+    })
+  }
+
+  await saveSession(db, tenant.merchant.id, customerPhone, {
+    step: 'awaiting_payment_method',
+    greeted: true,
+    data,
+  })
+  return paymentPrompt.reply ? [paymentPrompt.reply] : []
+}
+
+async function advanceToAddressOrPayment(params: {
+  db: Database
+  tenant: ResolvedWhatsAppTenant
+  creds: { phoneNumberId: string; accessToken: string; apiVersion?: string }
+  customerPhone: string
+  customerName: string
+  data: SessionData
+  customerMemory?: CustomerMemory
+  lang: Lang
+  appEnv: AppEnv
+  paymentWorkflow?: Workflow
+}): Promise<BotReply[]> {
+  const {
+    db,
+    tenant,
+    creds,
+    customerPhone,
+    customerName,
+    data,
+    customerMemory,
+    lang,
+    appEnv,
+    paymentWorkflow,
+  } = params
+
+  if (data.collectionMode === 'pickup') {
+    return promptOrAutoAdvancePayment({
+      db,
+      tenant,
+      creds,
+      customerPhone,
+      customerName,
+      data: { ...data, deliveryFee: 0 },
+      customerMemory,
+      lang,
+      appEnv,
+      paymentWorkflow,
+    })
+  }
+
+  if (data.address) {
+    return promptOrAutoAdvancePayment({
+      db,
+      tenant,
+      creds,
+      customerPhone,
+      customerName,
+      data,
+      customerMemory,
+      lang,
+      appEnv,
+      paymentWorkflow,
+    })
+  }
+
+  if (customerMemory?.lastAddress) {
+    await saveSession(db, tenant.merchant.id, customerPhone, {
+      step: 'awaiting_saved_address',
+      greeted: true,
+      data,
+    })
+    const displayAddr = customerMemory.lastZoneName
+      ? `${customerMemory.lastZoneName} — ${customerMemory.lastAddress}`
+      : customerMemory.lastAddress
+    return [
+      {
+        type: 'buttons',
+        body: t(lang, 'askSavedAddress', { address: displayAddr }),
+        buttons: [
+          { id: 'addr_reuse', title: t(lang, 'btnSameAddress') },
+          { id: 'addr_new', title: t(lang, 'btnNewAddress') },
+        ],
+      },
+    ]
+  }
+
+  return promptDeliveryZoneOrAddress({
+    db,
+    tenant,
+    customerPhone,
+    data,
+    lang,
+  })
+}
+
+async function advanceToScheduleOrAddress(params: {
+  db: Database
+  tenant: ResolvedWhatsAppTenant
+  creds: { phoneNumberId: string; accessToken: string; apiVersion?: string }
+  customerPhone: string
+  customerName: string
+  data: SessionData
+  customerMemory?: CustomerMemory
+  lang: Lang
+  appEnv: AppEnv
+  paymentWorkflow?: Workflow
+}): Promise<BotReply[]> {
+  const { db, tenant, customerPhone, data, lang } = params
+  if (data.scheduledFor) {
+    return advanceToAddressOrPayment(params)
+  }
+
+  await saveSession(db, tenant.merchant.id, customerPhone, {
+    step: 'awaiting_schedule',
+    greeted: true,
+    data,
+  })
+
+  return [
+    {
+      type: 'buttons',
+      body: t(lang, 'askSchedule'),
+      buttons: [
+        { id: 'sched_asap', title: t(lang, 'btnAsap') },
+        { id: 'sched_later', title: t(lang, 'btnLater') },
+      ],
+    },
+  ]
+}
+
+async function advanceAfterPaymentMethod(params: {
+  db: Database
+  tenant: ResolvedWhatsAppTenant
+  creds: { phoneNumberId: string; accessToken: string; apiVersion?: string }
+  customerPhone: string
+  customerName: string
+  data: SessionData
+  customerMemory?: CustomerMemory
+  method: 'mtn' | 'orange' | 'cash'
+  lang: Lang
+  appEnv: AppEnv
+  paymentWorkflow?: Workflow
+}): Promise<BotReply[]> {
+  const {
+    db,
+    tenant,
+    creds,
+    customerPhone,
+    customerName,
+    data,
+    customerMemory,
+    method,
+    lang,
+    appEnv,
+    paymentWorkflow,
+  } = params
+  const nextData: SessionData = { ...data, paymentMethod: method }
+
+  if (method === 'mtn' || method === 'orange') {
+    await saveSession(db, tenant.merchant.id, customerPhone, {
+      step: 'awaiting_phone',
+      greeted: true,
+      data: nextData,
+    })
+
+    const methodLabel = method === 'mtn' ? 'MTN MoMo' : 'Orange Money'
+    const savedPhone = customerMemory?.lastPaymentPhone
+
+    if (savedPhone) {
+      const buttons: InteractiveButton[] = [
+        { id: 'btn_use_saved_phone', title: t(lang, 'btnUseSavedPhone') },
+      ]
+      if (savedPhone !== customerPhone) {
+        buttons.push({ id: 'btn_use_wa_phone', title: t(lang, 'btnUseWaPhone') })
+      }
+      return [
+        {
+          type: 'buttons',
+          body: `${t(lang, 'askSavedPhone', { method: methodLabel, phone: savedPhone })}\n_${t(
+            lang,
+            'askPaymentPhone',
+            { method: methodLabel, phone: customerPhone },
+          )}_`,
+          buttons,
+        },
+      ]
+    }
+
+    return [t(lang, 'askPaymentPhone', { method: methodLabel, phone: customerPhone })]
+  }
+
+  return finalizeCheckout({
+    db,
+    tenant,
+    creds,
+    customerPhone,
+    customerName,
+    data: nextData,
+    lang,
+    appEnv,
+    paymentWorkflow,
+  })
 }
 
 async function finalizeCheckout(params: {
@@ -492,8 +733,36 @@ async function finalizeCheckout(params: {
     paymentMethod,
     paymentPhone: data.paymentPhone ?? customerPhone,
     address: data.address,
+    deliveryLat: data.deliveryLat ?? null,
+    deliveryLng: data.deliveryLng ?? null,
+    scheduledFor: data.scheduledFor ?? 'ASAP',
     deliveryFee,
   })
+
+  // Persist customer preferences & address memory for 1-click future orders
+  await db
+    .update(schema.customers)
+    .set({
+      ...(collectionMode === 'delivery' && data.address ? { lastAddress: data.address } : {}),
+      ...(collectionMode === 'delivery' && data.zoneNumber !== undefined
+        ? { lastZoneNumber: data.zoneNumber }
+        : {}),
+      ...(collectionMode === 'delivery' && data.zoneName ? { lastZoneName: data.zoneName } : {}),
+      ...(collectionMode === 'delivery' && data.deliveryLat
+        ? { lastLat: data.deliveryLat, lastLng: data.deliveryLng ?? null }
+        : {}),
+      lastPaymentMethod: paymentMethod,
+      ...(paymentMethod !== 'cash'
+        ? { lastPaymentPhone: data.paymentPhone ?? customerPhone }
+        : {}),
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(schema.customers.merchantId, tenant.merchant.id),
+        eq(schema.customers.phone, customerPhone),
+      ),
+    )
 
   const invoice = formatInvoiceSummary({
     items: created.items,
@@ -503,6 +772,8 @@ async function finalizeCheckout(params: {
     paymentMethod,
     address: data.address,
     zoneName: data.zoneName,
+    scheduledFor: data.scheduledFor,
+    hasGps: Boolean(data.deliveryLat && data.deliveryLng),
     currency: tenant.merchant.currency,
     lang,
   })
@@ -567,35 +838,39 @@ async function runAiOrderingTurn(params: {
   db: Database
   tenant: ResolvedWhatsAppTenant
   customerPhone: string
+  customerName: string
   session: ConversationSessionState
   userText: string
   lang: Lang
   aiBinding?: Ai
   appEnv: AppEnv
 }): Promise<BotReply[]> {
-  const { db, tenant, customerPhone, session, userText, lang, aiBinding, appEnv } = params
-  const [catalog, cartBefore, history] = await Promise.all([
+  const { db, tenant, customerPhone, customerName, session, userText, lang, aiBinding, appEnv } =
+    params
+  const [catalog, cartBefore, history, recentOrdersText] = await Promise.all([
     loadMerchantCatalog(db, tenant.merchant.id),
     getCartWithItems(db, tenant.merchant.id, customerPhone),
     loadRecentHistory(db, tenant.merchant.id, customerPhone),
+    loadCustomerRecentOrdersText(db, tenant.merchant.id, customerPhone, tenant.merchant.currency),
   ])
 
   const systemPrompt = buildOrderingSystemPrompt({
     tenant,
+    customerName,
     catalogText: getCompactCatalogForLLM(catalog, tenant.merchant.currency, lang),
     cartText: formatCartText(cartBefore.items, cartBefore.subtotal, tenant.merchant.currency, lang),
-    collectionMode: session.data.collectionMode ?? 'delivery',
+    recentOrdersText,
+    collectionMode: session.data.collectionMode,
     lang,
   })
 
-  // Ensure the current message is at the end of history
   const normalizedHistory =
     history.length > 0 && history[history.length - 1]?.content === userText
       ? history
       : [...history, { role: 'user' as const, content: userText }]
 
   let checkoutRequested = false
-  let menuTextToSend: string | null = null
+  let menuReplyToSend: BotReply | null = null
   let cancelledCart = false
 
   try {
@@ -628,13 +903,37 @@ async function runAiOrderingTurn(params: {
           )}.`
         },
         showMenu: async () => {
-          menuTextToSend = getLocalizedCatalogText(
-            catalog,
-            tenant.merchant.name,
-            tenant.merchant.currency,
-            lang,
-          )
+          if (catalog.products.length === 0) {
+            menuReplyToSend = t(lang, 'menuEmpty', { merchant: tenant.merchant.name })
+          } else {
+            const catList = buildCategoryMenuList({
+              categories: catalog.categories,
+              products: catalog.products,
+              merchantName: tenant.merchant.name,
+              lang,
+              brandName: appEnv.PLATFORM_BRAND_NAME,
+            })
+            menuReplyToSend = {
+              type: 'list',
+              body: catList.body,
+              buttonText: catList.buttonText,
+              sections: catList.sections,
+              footer: catList.footer,
+            }
+          }
           return 'Menu will be displayed to the customer.'
+        },
+        reorderLastOrder: async () => {
+          const res = await reorderLastOrderToCart(db, tenant.merchant.id, customerPhone)
+          if (!res.ok) {
+            return res.reason === 'no_previous_order'
+              ? 'Customer has no previous order yet.'
+              : 'Items from the previous order are no longer available.'
+          }
+          return `Reordered ${res.addedCount} item(s) from ${res.orderNumber}. Current subtotal: ${formatPrice(
+            res.subtotal,
+            tenant.merchant.currency,
+          )}.`
         },
         proceedToCheckout: async () => {
           const current = await getCartWithItems(db, tenant.merchant.id, customerPhone)
@@ -661,8 +960,8 @@ async function runAiOrderingTurn(params: {
     }
 
     const replies: BotReply[] = []
-    if (menuTextToSend) {
-      replies.push(menuTextToSend)
+    if (menuReplyToSend) {
+      replies.push(menuReplyToSend)
     }
     if (aiText) {
       replies.push(aiText)
@@ -687,6 +986,7 @@ export async function handleClientMessage(params: {
   message: ParsedWhatsAppMessage
   text: string
   session: ConversationSessionState
+  customerMemory?: CustomerMemory
   lang: Lang
   aiBinding?: Ai
   appEnv: AppEnv
@@ -699,6 +999,7 @@ export async function handleClientMessage(params: {
     message,
     text,
     session,
+    customerMemory,
     lang,
     aiBinding,
     appEnv,
@@ -765,6 +1066,24 @@ export async function handleClientMessage(params: {
     return [t(lang, 'cartCleared')]
   }
 
+  // Handle category selection tap anytime during idle or ordering
+  const selectedId = message.listReply?.id ?? ''
+  if (selectedId.startsWith('cat_') && (session.step === 'idle' || session.step === 'ordering')) {
+    if (session.step === 'idle') {
+      await saveSession(db, merchantId, customerPhone, {
+        step: 'ordering',
+        greeted: true,
+        data: session.data,
+      })
+    }
+    const catalog = await loadMerchantCatalog(db, merchantId)
+    if (selectedId === 'cat_all') {
+      return [getLocalizedCatalogText(catalog, tenant.merchant.name, tenant.merchant.currency, lang)]
+    }
+    const categoryId = selectedId.slice('cat_'.length)
+    return [getCategoryProductsText(catalog, categoryId, tenant.merchant.currency, lang)]
+  }
+
   // Handle WhatsApp Flow interactive submission if received
   if (message.flowData && Object.keys(message.flowData).length > 0) {
     const flowZone = message.flowData.zone_number
@@ -789,7 +1108,7 @@ export async function handleClientMessage(params: {
     }
   }
 
-  // 2. Active delivery guard when idle
+  // 2. Idle state — Châtaigne-style zero-friction entry
   if (session.step === 'idle') {
     const [activeOrder] = await db
       .select()
@@ -830,92 +1149,149 @@ export async function handleClientMessage(params: {
       }
     }
 
-    // Greeting & collection mode initialization
     const { allowDelivery, allowPickup } = tenant.paymentConfig
-    if (allowDelivery && !allowPickup) {
-      await saveSession(db, merchantId, customerPhone, {
-        step: 'ordering',
-        greeted: true,
-        data: { ...session.data, collectionMode: 'delivery' },
-      })
-      if (isRandomMessage(trimmed)) {
-        const catalog = await loadMerchantCatalog(db, merchantId)
-        return [
-          t(lang, 'askOrderAfterMode', { mode: t(lang, 'btnDelivery') }),
-          getLocalizedCatalogText(catalog, tenant.merchant.name, tenant.merchant.currency, lang),
-        ]
-      }
-      return runAiOrderingTurn({
-        db,
-        tenant,
-        customerPhone,
-        session: {
-          step: 'ordering',
-          greeted: true,
-          data: { ...session.data, collectionMode: 'delivery' },
-        },
-        userText: trimmed,
-        lang,
-        aiBinding,
-        appEnv,
-      })
-    }
+    const autoMode =
+      allowDelivery && !allowPickup
+        ? ('delivery' as const)
+        : allowPickup && !allowDelivery
+          ? ('pickup' as const)
+          : undefined
 
-    if (allowPickup && !allowDelivery) {
-      await saveSession(db, merchantId, customerPhone, {
-        step: 'ordering',
-        greeted: true,
-        data: { ...session.data, collectionMode: 'pickup' },
-      })
-      if (isRandomMessage(trimmed)) {
-        const catalog = await loadMerchantCatalog(db, merchantId)
-        return [
-          t(lang, 'askOrderAfterMode', { mode: t(lang, 'btnPickup') }),
-          getLocalizedCatalogText(catalog, tenant.merchant.name, tenant.merchant.currency, lang),
-        ]
-      }
-      return runAiOrderingTurn({
-        db,
-        tenant,
-        customerPhone,
-        session: {
-          step: 'ordering',
-          greeted: true,
-          data: { ...session.data, collectionMode: 'pickup' },
-        },
-        userText: trimmed,
-        lang,
-        aiBinding,
-        appEnv,
-      })
-    }
-
-    // Both enabled: prompt collection mode with buttons (saving pending text if user already wrote an order)
-    await saveSession(db, merchantId, customerPhone, {
-      step: 'awaiting_collection_mode',
+    const nextSession: ConversationSessionState = {
+      step: 'ordering',
       greeted: true,
       data: {
         ...session.data,
-        pendingText: !isRandomMessage(trimmed) ? trimmed : undefined,
+        ...(autoMode ? { collectionMode: autoMode } : {}),
       },
-    })
+    }
+    await saveSession(db, merchantId, customerPhone, nextSession)
 
-    return [
-      {
-        type: 'buttons',
-        body: t(lang, 'welcome', {
-          name: message.pushName,
-          merchant: tenant.merchant.name,
-        }),
-        buttons: [
-          { id: 'mode_delivery', title: t(lang, 'btnDelivery') },
-          { id: 'mode_pickup', title: t(lang, 'btnPickup') },
-        ],
-      },
-    ]
+    // Simple greeting -> 2 short light bubbles + interactive category menu list
+    if (isRandomMessage(trimmed)) {
+      const catalog = await loadMerchantCatalog(db, merchantId)
+      const greetBubble = t(lang, 'welcomeLight', {
+        name: message.pushName,
+        merchant: tenant.merchant.name,
+      })
+
+      if (catalog.products.length === 0) {
+        return [greetBubble, t(lang, 'menuEmpty', { merchant: tenant.merchant.name })]
+      }
+
+      const catList = buildCategoryMenuList({
+        categories: catalog.categories,
+        products: catalog.products,
+        merchantName: tenant.merchant.name,
+        lang,
+        brandName: appEnv.PLATFORM_BRAND_NAME,
+      })
+      return [
+        greetBubble,
+        {
+          type: 'list',
+          body: catList.body,
+          buttonText: catList.buttonText,
+          sections: catList.sections,
+          footer: catList.footer,
+        },
+      ]
+    }
+
+    // Customer already typed or spoke an order -> go straight to AI ordering!
+    return runAiOrderingTurn({
+      db,
+      tenant,
+      customerPhone,
+      customerName: message.pushName,
+      session: nextSession,
+      userText: trimmed,
+      lang,
+      aiBinding,
+      appEnv,
+    })
   }
 
-  // 3. Awaiting collection mode
+  // 3. Ordering step (AI SDK + Tools)
+  if (session.step === 'ordering') {
+    if (lower === 'valider' || lower === 'confirmer' || lower === 'payer' || lower === 'checkout') {
+      return moveToConfirmationStep({ db, tenant, customerPhone, session, lang })
+    }
+    return runAiOrderingTurn({
+      db,
+      tenant,
+      customerPhone,
+      customerName: message.pushName,
+      session,
+      userText: trimmed,
+      lang,
+      aiBinding,
+      appEnv,
+    })
+  }
+
+  // 4. Confirmation step
+  if (session.step === 'awaiting_confirmation') {
+    const choice = message.buttonReply?.id ?? lower
+
+    if (choice === 'btn_confirm' || /^(?:oui|yes|ok|confirmer|confirm|valider)\b/i.test(trimmed)) {
+      const { allowDelivery, allowPickup } = tenant.paymentConfig
+      let chosenMode = session.data.collectionMode
+      if (!chosenMode) {
+        if (allowDelivery && !allowPickup) chosenMode = 'delivery'
+        else if (allowPickup && !allowDelivery) chosenMode = 'pickup'
+      }
+
+      if (!chosenMode) {
+        await saveSession(db, merchantId, customerPhone, {
+          step: 'awaiting_collection_mode',
+          greeted: true,
+          data: session.data,
+        })
+        return [
+          {
+            type: 'buttons',
+            body: t(lang, 'askCollectionAfterBasket'),
+            buttons: [
+              { id: 'mode_delivery', title: t(lang, 'btnDelivery') },
+              { id: 'mode_pickup', title: t(lang, 'btnPickup') },
+            ],
+          },
+        ]
+      }
+
+      return advanceToScheduleOrAddress({
+        db,
+        tenant,
+        creds,
+        customerPhone,
+        customerName: message.pushName,
+        data: { ...session.data, collectionMode: chosenMode },
+        customerMemory,
+        lang,
+        appEnv,
+        paymentWorkflow,
+      })
+    }
+
+    if (choice === 'btn_modify' || /^(?:modifier|modify|changer|change)\b/i.test(trimmed)) {
+      await saveSession(db, merchantId, customerPhone, {
+        step: 'ordering',
+        greeted: true,
+        data: session.data,
+      })
+      return [t(lang, 'modifyPrompt')]
+    }
+
+    if (choice === 'btn_cancel' || /^(?:annuler|cancel|non|no)\b/i.test(trimmed)) {
+      await resetOrderingSession(db, merchantId, customerPhone, session.data)
+      return [t(lang, 'cartCleared')]
+    }
+
+    return moveToConfirmationStep({ db, tenant, customerPhone, session, lang })
+  }
+
+  // 5. Collection mode step (asked post-basket only when both Delivery & Pickup are enabled)
   if (session.step === 'awaiting_collection_mode') {
     const buttonId = message.buttonReply?.id ?? lower
     let chosenMode: 'delivery' | 'pickup' | null = null
@@ -949,172 +1325,140 @@ export async function handleClientMessage(params: {
       return [t(lang, 'askModeFallback')]
     }
 
-    const pendingText = session.data.pendingText
-    const nextData: SessionData = {
-      ...session.data,
-      collectionMode: chosenMode,
-      pendingText: undefined,
-    }
-    const nextSession: ConversationSessionState = {
-      step: 'ordering',
-      greeted: true,
-      data: nextData,
-    }
-    await saveSession(db, merchantId, customerPhone, nextSession)
+    return advanceToScheduleOrAddress({
+      db,
+      tenant,
+      creds,
+      customerPhone,
+      customerName: message.pushName,
+      data: { ...session.data, collectionMode: chosenMode },
+      customerMemory,
+      lang,
+      appEnv,
+      paymentWorkflow,
+    })
+  }
 
-    if (pendingText) {
-      return runAiOrderingTurn({
+  // 6. Schedule step (ASAP vs Later)
+  if (session.step === 'awaiting_schedule') {
+    const choice = message.buttonReply?.id ?? lower
+
+    if (
+      choice === 'sched_asap' ||
+      /\b(?:maintenant|asap|tout de suite|vite|now|imm[eé]diatement)\b/i.test(trimmed)
+    ) {
+      return advanceToAddressOrPayment({
         db,
         tenant,
+        creds,
         customerPhone,
-        session: nextSession,
-        userText: pendingText,
+        customerName: message.pushName,
+        data: { ...session.data, scheduledFor: 'ASAP' },
+        customerMemory,
         lang,
-        aiBinding,
         appEnv,
+        paymentWorkflow,
       })
     }
 
-    const catalog = await loadMerchantCatalog(db, merchantId)
+    if (choice === 'sched_later' || /\b(?:plus tard|later|demain|heure)\b/i.test(trimmed)) {
+      await saveSession(db, merchantId, customerPhone, {
+        step: 'awaiting_schedule_time',
+        greeted: true,
+        data: session.data,
+      })
+      return [t(lang, 'askScheduleTime')]
+    }
+
+    // If customer directly replied with a time like "14h30" or "dans 1h"
+    if (/\d/.test(trimmed)) {
+      return advanceToAddressOrPayment({
+        db,
+        tenant,
+        creds,
+        customerPhone,
+        customerName: message.pushName,
+        data: { ...session.data, scheduledFor: trimmed },
+        customerMemory,
+        lang,
+        appEnv,
+        paymentWorkflow,
+      })
+    }
+
     return [
-      t(lang, 'askOrderAfterMode', {
-        mode: chosenMode === 'delivery' ? t(lang, 'btnDelivery') : t(lang, 'btnPickup'),
-      }),
-      getLocalizedCatalogText(catalog, tenant.merchant.name, tenant.merchant.currency, lang),
+      {
+        type: 'buttons',
+        body: t(lang, 'askSchedule'),
+        buttons: [
+          { id: 'sched_asap', title: t(lang, 'btnAsap') },
+          { id: 'sched_later', title: t(lang, 'btnLater') },
+        ],
+      },
     ]
   }
 
-  // 4. Ordering step (AI SDK + Tools)
-  if (session.step === 'ordering') {
-    if (lower === 'valider' || lower === 'confirmer' || lower === 'payer' || lower === 'checkout') {
-      return moveToConfirmationStep({ db, tenant, customerPhone, session, lang })
-    }
-    return runAiOrderingTurn({
-      db,
-      tenant,
-      customerPhone,
-      session,
-      userText: trimmed,
-      lang,
-      aiBinding,
-      appEnv,
-    })
-  }
-
-  // 5. Confirmation step
-  if (session.step === 'awaiting_confirmation') {
-    const choice = message.buttonReply?.id ?? lower
-
-    if (choice === 'btn_confirm' || /^(?:oui|yes|ok|confirmer|confirm|valider)\b/i.test(trimmed)) {
-      const paymentPrompt = buildPaymentMethodReply(tenant, lang)
-      if (paymentPrompt.singleMethod) {
-        return advanceAfterPaymentMethod({
-          db,
-          tenant,
-          creds,
-          customerPhone,
-          customerName: message.pushName,
-          session,
-          method: paymentPrompt.singleMethod,
-          lang,
-          appEnv,
-          paymentWorkflow,
-        })
-      }
-
-      await saveSession(db, merchantId, customerPhone, {
-        step: 'awaiting_payment_method',
-        greeted: true,
-        data: session.data,
-      })
-      return paymentPrompt.reply ? [paymentPrompt.reply] : []
+  if (session.step === 'awaiting_schedule_time') {
+    if (trimmed.length < 2) {
+      return [t(lang, 'scheduleTooShort')]
     }
 
-    if (choice === 'btn_modify' || /^(?:modifier|modify|changer|change)\b/i.test(trimmed)) {
-      await saveSession(db, merchantId, customerPhone, {
-        step: 'ordering',
-        greeted: true,
-        data: session.data,
-      })
-      return [t(lang, 'modifyPrompt')]
-    }
-
-    if (choice === 'btn_cancel' || /^(?:annuler|cancel|non|no)\b/i.test(trimmed)) {
-      await resetOrderingSession(db, merchantId, customerPhone, session.data)
-      return [t(lang, 'cartCleared')]
-    }
-
-    // Re-prompt buttons
-    return moveToConfirmationStep({ db, tenant, customerPhone, session, lang })
-  }
-
-  // 6. Payment method step
-  if (session.step === 'awaiting_payment_method') {
-    const choice = message.buttonReply?.id ?? lower
-    const method = matchPaymentMethodChoice(choice, trimmed, tenant.paymentConfig.enabledMethods)
-
-    if (!method) {
-      const intent = await classifyUnexpectedInput({
-        aiBinding,
-        appEnv,
-        step: 'awaiting_payment_method',
-        userMessage: trimmed,
-        lang,
-      })
-      if (intent === 'CANCEL') {
-        await resetOrderingSession(db, merchantId, customerPhone, session.data)
-        return [t(lang, 'cartCleared')]
-      }
-      const prompt = buildPaymentMethodReply(tenant, lang)
-      return prompt.reply ? [t(lang, 'choosePaymentFallback'), prompt.reply] : [t(lang, 'choosePaymentFallback')]
-    }
-
-    return advanceAfterPaymentMethod({
+    return advanceToAddressOrPayment({
       db,
       tenant,
       creds,
       customerPhone,
       customerName: message.pushName,
-      session,
-      method,
+      data: { ...session.data, scheduledFor: trimmed },
+      customerMemory,
       lang,
       appEnv,
       paymentWorkflow,
     })
   }
 
-  // 7. Mobile Money phone step
-  if (session.step === 'awaiting_phone') {
-    const normalized =
-      lower === 'moi' || lower === 'me'
-        ? normalizePhone(customerPhone) ?? customerPhone
-        : normalizePhone(trimmed)
+  // 7. Saved address 1-click reuse step
+  if (session.step === 'awaiting_saved_address') {
+    const choice = message.buttonReply?.id ?? lower
 
-    if (!normalized) {
-      const intent = await classifyUnexpectedInput({
-        aiBinding,
-        appEnv,
-        step: 'awaiting_phone',
-        userMessage: trimmed,
+    if (
+      (choice === 'addr_reuse' || /^(?:oui|yes|ok|m[eê]me|same)\b/i.test(trimmed)) &&
+      customerMemory?.lastAddress
+    ) {
+      const zones = await loadActiveZones(db, merchantId)
+      const matchedZone =
+        customerMemory.lastZoneNumber !== null
+          ? zones.find((z) => z.zoneNumber === customerMemory.lastZoneNumber)
+          : undefined
+
+      return promptOrAutoAdvancePayment({
+        db,
+        tenant,
+        creds,
+        customerPhone,
+        customerName: message.pushName,
+        data: {
+          ...session.data,
+          address: customerMemory.lastAddress,
+          zoneNumber: matchedZone?.zoneNumber ?? customerMemory.lastZoneNumber ?? undefined,
+          zoneName: matchedZone?.name ?? customerMemory.lastZoneName ?? undefined,
+          deliveryFee: matchedZone?.price ?? 0,
+          deliveryLat: customerMemory.lastLat ?? undefined,
+          deliveryLng: customerMemory.lastLng ?? undefined,
+        },
+        customerMemory,
         lang,
+        appEnv,
+        paymentWorkflow,
       })
-      if (intent === 'CANCEL') {
-        await resetOrderingSession(db, merchantId, customerPhone, session.data)
-        return [t(lang, 'cartCleared')]
-      }
-      return [t(lang, 'invalidPhone')]
     }
 
-    return advanceToDeliveryOrFinalize({
+    return promptDeliveryZoneOrAddress({
       db,
       tenant,
-      creds,
       customerPhone,
-      customerName: message.pushName,
-      data: { ...session.data, paymentPhone: normalized },
+      data: session.data,
       lang,
-      appEnv,
-      paymentWorkflow,
     })
   }
 
@@ -1195,13 +1539,116 @@ export async function handleClientMessage(params: {
       },
     })
 
-    return [t(lang, 'askAddress')]
+    return [t(lang, 'askAddressOrGps')]
   }
 
-  // 9. Delivery address step
+  // 9. Delivery address / WhatsApp GPS location step
   if (session.step === 'awaiting_address') {
+    if (message.type === 'location' && message.location) {
+      const locLabel =
+        [message.location.name, message.location.address].filter(Boolean).join(' — ') ||
+        session.data.zoneName ||
+        'Position GPS WhatsApp'
+
+      return promptOrAutoAdvancePayment({
+        db,
+        tenant,
+        creds,
+        customerPhone,
+        customerName: message.pushName,
+        data: {
+          ...session.data,
+          address: locLabel,
+          deliveryLat: String(message.location.latitude),
+          deliveryLng: String(message.location.longitude),
+        },
+        customerMemory,
+        lang,
+        appEnv,
+        paymentWorkflow,
+      })
+    }
+
     if (trimmed.length < 3) {
       return [t(lang, 'addressTooShort')]
+    }
+
+    return promptOrAutoAdvancePayment({
+      db,
+      tenant,
+      creds,
+      customerPhone,
+      customerName: message.pushName,
+      data: { ...session.data, address: trimmed },
+      customerMemory,
+      lang,
+      appEnv,
+      paymentWorkflow,
+    })
+  }
+
+  // 10. Payment method step
+  if (session.step === 'awaiting_payment_method') {
+    const choice = message.buttonReply?.id ?? lower
+    const method = matchPaymentMethodChoice(choice, trimmed, tenant.paymentConfig.enabledMethods)
+
+    if (!method) {
+      const intent = await classifyUnexpectedInput({
+        aiBinding,
+        appEnv,
+        step: 'awaiting_payment_method',
+        userMessage: trimmed,
+        lang,
+      })
+      if (intent === 'CANCEL') {
+        await resetOrderingSession(db, merchantId, customerPhone, session.data)
+        return [t(lang, 'cartCleared')]
+      }
+      const prompt = buildPaymentMethodReply(tenant, lang)
+      return prompt.reply ? [t(lang, 'choosePaymentFallback'), prompt.reply] : [t(lang, 'choosePaymentFallback')]
+    }
+
+    return advanceAfterPaymentMethod({
+      db,
+      tenant,
+      creds,
+      customerPhone,
+      customerName: message.pushName,
+      data: session.data,
+      customerMemory,
+      method,
+      lang,
+      appEnv,
+      paymentWorkflow,
+    })
+  }
+
+  // 11. Mobile Money phone step (supports saved phone button + WhatsApp button + typed/spoken number)
+  if (session.step === 'awaiting_phone') {
+    const choice = message.buttonReply?.id ?? lower
+    let normalized: string | null = null
+
+    if (choice === 'btn_use_saved_phone' && customerMemory?.lastPaymentPhone) {
+      normalized = customerMemory.lastPaymentPhone
+    } else if (choice === 'btn_use_wa_phone' || lower === 'moi' || lower === 'me') {
+      normalized = normalizePhone(customerPhone) ?? customerPhone
+    } else {
+      normalized = normalizePhone(trimmed)
+    }
+
+    if (!normalized) {
+      const intent = await classifyUnexpectedInput({
+        aiBinding,
+        appEnv,
+        step: 'awaiting_phone',
+        userMessage: trimmed,
+        lang,
+      })
+      if (intent === 'CANCEL') {
+        await resetOrderingSession(db, merchantId, customerPhone, session.data)
+        return [t(lang, 'cartCleared')]
+      }
+      return [t(lang, 'invalidPhone')]
     }
 
     return finalizeCheckout({
@@ -1210,14 +1657,14 @@ export async function handleClientMessage(params: {
       creds,
       customerPhone,
       customerName: message.pushName,
-      data: { ...session.data, address: trimmed },
+      data: { ...session.data, paymentPhone: normalized },
       lang,
       appEnv,
       paymentWorkflow,
     })
   }
 
-  // 10. Awaiting Mobile Money confirmation step
+  // 12. Awaiting Mobile Money confirmation step
   if (session.step === 'awaiting_payment_confirmation') {
     if (/^(?:annuler|cancel|stop)\b/i.test(trimmed) && session.data.pendingOrderId) {
       const updated = await db

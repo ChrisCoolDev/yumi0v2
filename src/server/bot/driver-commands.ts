@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { schema, type Database } from '@/db'
 import { phonesEqual } from '@/lib/phone'
 import type { WhatsAppCredentials } from '../providers/whatsapp'
@@ -219,6 +219,19 @@ export async function handleDriverMessage(params: {
         .set({ status: 'delivered', updatedAt: new Date() })
         .where(eq(schema.orders.id, target.orderId))
     }
+
+    await db
+      .update(schema.customers)
+      .set({
+        completedOrdersCount: sql`${schema.customers.completedOrdersCount} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(schema.customers.merchantId, tenant.merchant.id),
+          eq(schema.customers.phone, target.clientPhone),
+        ),
+      )
 
     await Promise.all([
       notifyClientText(

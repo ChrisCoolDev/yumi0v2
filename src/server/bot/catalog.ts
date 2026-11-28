@@ -135,6 +135,39 @@ export function getLocalizedCatalogText(
   return lines.join('\n').trim()
 }
 
+export function getCategoryProductsText(
+  catalog: MerchantCatalog,
+  categoryId: string,
+  currency: string,
+  lang: Lang,
+): string {
+  const category = catalog.categories.find((c) => c.id === categoryId)
+  const items = catalog.products.filter((p) => p.categoryId === categoryId)
+  if (!category || items.length === 0) {
+    return lang === 'en'
+      ? 'No active items in this category right now.'
+      : 'Aucun article disponible dans cette catégorie pour le moment.'
+  }
+
+  const catName = lang === 'en' && category.nameEn?.trim() ? category.nameEn.trim() : category.name
+  const lines: string[] = [`*${catName}*`, '']
+  for (const p of items) {
+    lines.push(
+      `• *#${p.productNumber}* ${localizedProductName(p, lang)} — ${formatPrice(p.price, currency)}`,
+    )
+    if (p.description?.trim()) {
+      lines.push(`  _${p.description.trim()}_`)
+    }
+  }
+  lines.push('')
+  lines.push(
+    lang === 'en'
+      ? '_Reply with what you want (e.g. "2x #1") or send #cart to review._'
+      : '_Dis-moi ce qui te fait plaisir (ex: "2x #1") ou tape #panier._',
+  )
+  return lines.join('\n').trim()
+}
+
 export function getCompactCatalogForLLM(
   catalog: MerchantCatalog,
   currency: string,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { clampQuantity, formatCartText, formatInvoiceSummary } from '@/server/bot/cart'
+import { getCategoryProductsText } from '@/server/bot/catalog'
 import { matchPaymentMethodChoice } from '@/server/bot/client-fsm'
 import { findDriverByPhone, parseDriverCommand } from '@/server/bot/driver-commands'
 import { detectLanguage, formatPrice, isRandomMessage } from '@/server/bot/i18n'
@@ -180,12 +181,39 @@ describe('cart formatting and quantity bounds', () => {
       paymentMethod: 'mtn',
       address: 'Bonapriso',
       zoneName: 'Bonapriso',
+      scheduledFor: 'ASAP',
+      hasGps: true,
       currency: 'XAF',
       lang: 'en',
     })
     expect(invoiceEn).toContain('Chicken DG')
     expect(invoiceEn).toContain('10 000 XAF')
     expect(invoiceEn).toContain('MTN MoMo')
+    expect(invoiceEn).toContain('Now (ASAP)')
+    expect(invoiceEn).toContain('📍 GPS')
+
+    const catMenu = getCategoryProductsText(
+      {
+        categories: [{ id: 'c1', name: 'Plats', nameEn: 'Dishes', sortOrder: 0 }],
+        products: [
+          {
+            id: 'p1',
+            categoryId: 'c1',
+            productNumber: 1,
+            name: 'Poulet DG',
+            nameEn: 'Chicken DG',
+            description: 'Plantains et légumes',
+            price: 4500,
+            sortOrder: 0,
+          },
+        ],
+      },
+      'c1',
+      'FCFA',
+      'fr',
+    )
+    expect(catMenu).toContain('*Plats*')
+    expect(catMenu).toContain('*#1* Poulet DG — 4 500 FCFA')
   })
 
   it('matches spoken payment methods including Whisper MCN/Mobile Money transcripts', () => {

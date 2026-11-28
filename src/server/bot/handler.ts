@@ -66,12 +66,19 @@ export async function handleIncomingBotMessage(params: {
   const startedAt = Date.now()
   let audioMs: number | undefined
 
-  // 1. Fetch customer, session, and audio media (if voice note) in parallel
+  // 1. Fetch customer (with memory), session, and audio media (if voice note) in parallel
   const [[existingCustomer], session, downloadedAudio] = await Promise.all([
     db
       .select({
         id: schema.customers.id,
         language: schema.customers.language,
+        lastAddress: schema.customers.lastAddress,
+        lastZoneNumber: schema.customers.lastZoneNumber,
+        lastZoneName: schema.customers.lastZoneName,
+        lastLat: schema.customers.lastLat,
+        lastLng: schema.customers.lastLng,
+        lastPaymentMethod: schema.customers.lastPaymentMethod,
+        lastPaymentPhone: schema.customers.lastPaymentPhone,
       })
       .from(schema.customers)
       .where(
@@ -252,6 +259,17 @@ export async function handleIncomingBotMessage(params: {
     message,
     text: resolvedText,
     session,
+    customerMemory: existingCustomer
+      ? {
+          lastAddress: existingCustomer.lastAddress,
+          lastZoneNumber: existingCustomer.lastZoneNumber,
+          lastZoneName: existingCustomer.lastZoneName,
+          lastLat: existingCustomer.lastLat,
+          lastLng: existingCustomer.lastLng,
+          lastPaymentMethod: existingCustomer.lastPaymentMethod,
+          lastPaymentPhone: existingCustomer.lastPaymentPhone,
+        }
+      : undefined,
     lang,
     aiBinding,
     appEnv,
