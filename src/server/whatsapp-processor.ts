@@ -78,7 +78,27 @@ export async function processWhatsAppJob(
           bubble.footer,
         )
       } else if (bubble.type === 'flow') {
-        await sendFlowMessage(creds, job.message.from, bubble)
+        try {
+          await sendFlowMessage(creds, job.message.from, bubble)
+        } catch (flowErr) {
+          logger.warn('WhatsApp Flow send failed, falling back to interactive list', {
+            merchantId: tenant.merchant.id,
+            flowId: bubble.flowId,
+            error: flowErr instanceof Error ? flowErr.message : String(flowErr),
+          })
+          if (bubble.fallbackList) {
+            await sendListMessage(
+              creds,
+              job.message.from,
+              bubble.fallbackList.body,
+              bubble.fallbackList.buttonText,
+              bubble.fallbackList.sections,
+              bubble.fallbackList.footer,
+            )
+          } else {
+            throw flowErr
+          }
+        }
       }
 
       if (i < replies.length - 1) {

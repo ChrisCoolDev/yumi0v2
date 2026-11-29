@@ -59,6 +59,12 @@ export type BotReply =
       flowToken: string
       flowCta: string
       mode?: 'draft' | 'published'
+      fallbackList?: {
+        body: string
+        buttonText: string
+        sections: InteractiveListSection[]
+        footer?: string
+      }
     }
 
 async function buildMenuReply(params: {
@@ -71,6 +77,13 @@ async function buildMenuReply(params: {
   const { tenant, catalog, customerPhone, lang, appEnv } = params
   const brandName = appEnv.PLATFORM_BRAND_NAME || 'Yumika'
   const footer = `powered by ${brandName}`.slice(0, 60)
+  const catList = buildCategoryMenuList({
+    categories: catalog.categories,
+    products: catalog.products,
+    merchantName: tenant.merchant.name,
+    lang,
+    brandName,
+  })
 
   if (
     tenant.whatsapp.flowId &&
@@ -98,16 +111,15 @@ async function buildMenuReply(params: {
       flowToken,
       flowCta: lang === 'en' ? 'View menu' : 'Voir le menu',
       mode: appEnv.WHATSAPP_FLOW_MODE,
+      fallbackList: {
+        body: catList.body,
+        buttonText: catList.buttonText,
+        sections: catList.sections,
+        footer: catList.footer,
+      },
     }
   }
 
-  const catList = buildCategoryMenuList({
-    categories: catalog.categories,
-    products: catalog.products,
-    merchantName: tenant.merchant.name,
-    lang,
-    brandName,
-  })
   return {
     type: 'list',
     body: catList.body,
