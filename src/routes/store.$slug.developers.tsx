@@ -86,7 +86,7 @@ function StoreDevelopersPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <div className="rounded-[8px] border border-[#E5E7EB] bg-white p-4 space-y-2">
           <p className="text-[13px] font-semibold text-[#1A1F36]">Webhook WhatsApp Cloud API</p>
           <div className="flex items-center gap-2">
@@ -96,6 +96,21 @@ function StoreDevelopersPage() {
               size="md"
               icon={<Copy className="h-3.5 w-3.5" />}
               onClick={() => copyText(endpoints.whatsapp)}
+            >
+              Copier
+            </Button>
+          </div>
+        </div>
+
+        <div className="rounded-[8px] border border-[#E5E7EB] bg-white p-4 space-y-2">
+          <p className="text-[13px] font-semibold text-[#1A1F36]">Endpoint WhatsApp Flow (Data v3)</p>
+          <div className="flex items-center gap-2">
+            <Input readOnly value={endpoints.whatsappFlow} />
+            <Button
+              variant="secondary"
+              size="md"
+              icon={<Copy className="h-3.5 w-3.5" />}
+              onClick={() => copyText(endpoints.whatsappFlow)}
             >
               Copier
             </Button>

@@ -22,6 +22,7 @@ import { Route as StoreSlugRouteImport } from './routes/store.$slug'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiWebhooksNotchpayRouteImport } from './routes/api/webhooks/notchpay'
 import { Route as ApiWebhooksWhatsappRouteImport } from './routes/api/webhooks/whatsapp'
+import { Route as ApiWebhooksWhatsappFlowRouteImport } from './routes/api/webhooks/whatsapp-flow'
 import { Route as StoreSlugIndexRouteImport } from './routes/store.$slug.index'
 import { Route as StoreSlugCatalogRouteImport } from './routes/store.$slug.catalog'
 import { Route as StoreSlugDeliveryRouteImport } from './routes/store.$slug.delivery'
@@ -95,6 +96,11 @@ const ApiWebhooksWhatsappRoute = ApiWebhooksWhatsappRouteImport.update({
   path: '/api/webhooks/whatsapp',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWebhooksWhatsappFlowRoute = ApiWebhooksWhatsappFlowRouteImport.update({
+  id: '/api/webhooks/whatsapp-flow',
+  path: '/api/webhooks/whatsapp-flow',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StoreSlugIndexRoute = StoreSlugIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -145,6 +151,7 @@ export interface FileRoutesByFullPath {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/webhooks/notchpay': typeof ApiWebhooksNotchpayRoute
   '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
+  '/api/webhooks/whatsapp-flow': typeof ApiWebhooksWhatsappFlowRoute
   '/store/$slug/catalog': typeof StoreSlugCatalogRoute
   '/store/$slug/delivery': typeof StoreSlugDeliveryRoute
   '/store/$slug/developers': typeof StoreSlugDevelopersRoute
@@ -165,6 +172,7 @@ export interface FileRoutesByTo {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/webhooks/notchpay': typeof ApiWebhooksNotchpayRoute
   '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
+  '/api/webhooks/whatsapp-flow': typeof ApiWebhooksWhatsappFlowRoute
   '/store/$slug/catalog': typeof StoreSlugCatalogRoute
   '/store/$slug/delivery': typeof StoreSlugDeliveryRoute
   '/store/$slug/developers': typeof StoreSlugDevelopersRoute
@@ -188,6 +196,7 @@ export interface FileRoutesById {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/webhooks/notchpay': typeof ApiWebhooksNotchpayRoute
   '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
+  '/api/webhooks/whatsapp-flow': typeof ApiWebhooksWhatsappFlowRoute
   '/store/$slug/catalog': typeof StoreSlugCatalogRoute
   '/store/$slug/delivery': typeof StoreSlugDeliveryRoute
   '/store/$slug/developers': typeof StoreSlugDevelopersRoute
@@ -212,6 +221,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/webhooks/notchpay'
     | '/api/webhooks/whatsapp'
+    | '/api/webhooks/whatsapp-flow'
     | '/store/$slug/catalog'
     | '/store/$slug/delivery'
     | '/store/$slug/developers'
@@ -232,6 +242,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/webhooks/notchpay'
     | '/api/webhooks/whatsapp'
+    | '/api/webhooks/whatsapp-flow'
     | '/store/$slug/catalog'
     | '/store/$slug/delivery'
     | '/store/$slug/developers'
@@ -254,6 +265,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/webhooks/notchpay'
     | '/api/webhooks/whatsapp'
+    | '/api/webhooks/whatsapp-flow'
     | '/store/$slug/catalog'
     | '/store/$slug/delivery'
     | '/store/$slug/developers'
@@ -274,6 +286,7 @@ export interface RootRouteChildren {
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiWebhooksNotchpayRoute: typeof ApiWebhooksNotchpayRoute
   ApiWebhooksWhatsappRoute: typeof ApiWebhooksWhatsappRoute
+  ApiWebhooksWhatsappFlowRoute: typeof ApiWebhooksWhatsappFlowRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -367,6 +380,13 @@ declare module '@tanstack/react-router' {
       path: '/api/webhooks/whatsapp'
       fullPath: '/api/webhooks/whatsapp'
       preLoaderRoute: typeof ApiWebhooksWhatsappRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/webhooks/whatsapp-flow': {
+      id: '/api/webhooks/whatsapp-flow'
+      path: '/api/webhooks/whatsapp-flow'
+      fullPath: '/api/webhooks/whatsapp-flow'
+      preLoaderRoute: typeof ApiWebhooksWhatsappFlowRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/store/$slug/': {
@@ -470,6 +490,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiWebhooksNotchpayRoute: ApiWebhooksNotchpayRoute,
   ApiWebhooksWhatsappRoute: ApiWebhooksWhatsappRoute,
+  ApiWebhooksWhatsappFlowRoute: ApiWebhooksWhatsappFlowRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

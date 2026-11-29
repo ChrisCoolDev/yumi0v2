@@ -561,6 +561,41 @@ export async function sendListMessage(
   })
 }
 
+export async function sendFlowMessage(
+  creds: WhatsAppCredentials,
+  to: string,
+  params: {
+    body: string
+    footer?: string
+    flowId: string
+    flowToken: string
+    flowCta: string
+    mode?: 'draft' | 'published'
+  },
+): Promise<void> {
+  const cleanFooter = params.footer?.trim()
+  await sendMetaRequest(creds, {
+    to,
+    type: 'interactive',
+    interactive: {
+      type: 'flow',
+      body: { text: params.body },
+      ...(cleanFooter ? { footer: { text: cleanFooter.slice(0, 60) } } : {}),
+      action: {
+        name: 'flow',
+        parameters: {
+          flow_message_version: '3',
+          flow_token: params.flowToken,
+          flow_id: params.flowId,
+          flow_cta: params.flowCta.slice(0, 20),
+          flow_action: 'data_exchange',
+          ...(params.mode === 'draft' ? { mode: 'draft' } : {}),
+        },
+      },
+    },
+  })
+}
+
 export async function downloadMedia(
   creds: WhatsAppCredentials,
   mediaId: string,

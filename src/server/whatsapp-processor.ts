@@ -6,6 +6,7 @@ import { handleIncomingBotMessage } from './bot/handler'
 import {
   markAsRead,
   sendButtonMessage,
+  sendFlowMessage,
   sendListMessage,
   sendTextMessage,
   type WhatsAppCredentials,
@@ -76,6 +77,8 @@ export async function processWhatsAppJob(
           bubble.sections,
           bubble.footer,
         )
+      } else if (bubble.type === 'flow') {
+        await sendFlowMessage(creds, job.message.from, bubble)
       }
 
       if (i < replies.length - 1) {

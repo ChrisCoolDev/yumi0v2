@@ -1,8 +1,10 @@
 import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm'
 import { schema, type Database } from '@/db'
 import type { AppEnv } from '@/lib/env'
+import { createFlowToken } from '@/lib/flow-crypto'
 import { logger } from '@/lib/logger'
 import { normalizePhone } from '@/lib/phone'
+import { formatItemModifiersText } from '@/lib/product-options'
 import { classifyUnexpectedInput, runOrderingAgent } from '../providers/ai'
 import {
   buildCategoryMenuList,
@@ -49,6 +51,71 @@ export type BotReply =
       sections: InteractiveListSection[]
       footer?: string
     }
+  | {
+      type: 'flow'
+      body: string
+      footer?: string
+      flowId: string
+      flowToken: string
+      flowCta: string
+      mode?: 'draft' | 'published'
+    }
+
+async function buildMenuReply(params: {
+  tenant: ResolvedWhatsAppTenant
+  catalog: Awaited<ReturnType<typeof loadMerchantCatalog>>
+  customerPhone: string
+  lang: Lang
+  appEnv: AppEnv
+}): Promise<BotReply> {
+  const { tenant, catalog, customerPhone, lang, appEnv } = params
+  const brandName = appEnv.PLATFORM_BRAND_NAME || 'Yumika'
+  const footer = `powered by ${brandName}`.slice(0, 60)
+
+  if (
+    tenant.whatsapp.flowId &&
+    appEnv.WHATSAPP_FLOW_PRIVATE_KEY &&
+    appEnv.APP_ENCRYPTION_KEY
+  ) {
+    const flowToken = await createFlowToken(
+      {
+        merchantId: tenant.merchant.id,
+        customerPhone,
+        lang,
+      },
+      appEnv.APP_ENCRYPTION_KEY,
+    )
+    const body =
+      lang === 'en'
+        ? `Here is the *${tenant.merchant.name}* menu! Tap below to browse with photos, or write/voice your order directly.`
+        : `Voici le menu de *${tenant.merchant.name}* ! Ouvre le menu interactif ci-dessous, ou écris/dicte directement ta commande.`
+
+    return {
+      type: 'flow',
+      body,
+      footer,
+      flowId: tenant.whatsapp.flowId,
+      flowToken,
+      flowCta: lang === 'en' ? 'View menu' : 'Voir le menu',
+      mode: appEnv.WHATSAPP_FLOW_MODE,
+    }
+  }
+
+  const catList = buildCategoryMenuList({
+    categories: catalog.categories,
+    products: catalog.products,
+    merchantName: tenant.merchant.name,
+    lang,
+    brandName,
+  })
+  return {
+    type: 'list',
+    body: catList.body,
+    buttonText: catList.buttonText,
+    sections: catList.sections,
+    footer: catList.footer,
+  }
+}
 
 export type SessionStep =
   | 'idle'
@@ -996,20 +1063,13 @@ async function runAiOrderingTurn(params: {
           if (catalog.products.length === 0) {
             menuReplyToSend = t(lang, 'menuEmpty', { merchant: tenant.merchant.name })
           } else {
-            const catList = buildCategoryMenuList({
-              categories: catalog.categories,
-              products: catalog.products,
-              merchantName: tenant.merchant.name,
+            menuReplyToSend = await buildMenuReply({
+              tenant,
+              catalog,
+              customerPhone,
               lang,
-              brandName: appEnv.PLATFORM_BRAND_NAME,
+              appEnv,
             })
-            menuReplyToSend = {
-              type: 'list',
-              body: catList.body,
-              buttonText: catList.buttonText,
-              sections: catList.sections,
-              footer: catList.footer,
-            }
           }
           return 'Menu will be displayed to the customer.'
         },
@@ -1218,6 +1278,75 @@ export async function handleClientMessage(params: {
 
   // Handle WhatsApp Flow interactive submission if received
   if (message.flowData && Object.keys(message.flowData).length > 0) {
+    if (
+      message.flowData.action === 'checkout' ||
+      typeof message.flowData.flow_token === 'string'
+    ) {
+      const cart = await getCartWithItems(db, merchantId, customerPhone)
+      if (cart.items.length === 0) {
+        return [t(lang, 'cartEmpty')]
+      }
+
+      const itemsDesc = cart.items
+        .map((item) => {
+          const mods = formatItemModifiersText(item.selectedOptions, item.note, lang)
+          const modSuffix = mods ? ` (${mods})` : ''
+          return `• *${item.quantity}x* ${item.name}${modSuffix}`
+        })
+        .join('\n')
+
+      const selectionBubble =
+        lang === 'en'
+          ? `Great choices! Here is your order (*${formatPrice(
+              cart.subtotal,
+              tenant.merchant.currency,
+            )}*):\n${itemsDesc}`
+          : `Super choix ! Voici ta sélection (*${formatPrice(
+              cart.subtotal,
+              tenant.merchant.currency,
+            )}*) :\n${itemsDesc}`
+
+      const { allowDelivery, allowPickup } = tenant.paymentConfig
+      let chosenMode = session.data.collectionMode
+      if (!chosenMode) {
+        if (allowDelivery && !allowPickup) chosenMode = 'delivery'
+        else if (allowPickup && !allowDelivery) chosenMode = 'pickup'
+      }
+
+      if (!chosenMode) {
+        await saveSession(db, merchantId, customerPhone, {
+          step: 'awaiting_collection_mode',
+          greeted: true,
+          data: session.data,
+        })
+        return [
+          selectionBubble,
+          {
+            type: 'buttons',
+            body: t(lang, 'askCollectionAfterBasket'),
+            buttons: [
+              { id: 'mode_delivery', title: t(lang, 'btnDelivery') },
+              { id: 'mode_pickup', title: t(lang, 'btnPickup') },
+            ],
+          },
+        ]
+      }
+
+      const nextReplies = await advanceToScheduleOrAddress({
+        db,
+        tenant,
+        creds,
+        customerPhone,
+        customerName: message.pushName,
+        data: { ...session.data, collectionMode: chosenMode },
+        customerMemory,
+        lang,
+        appEnv,
+        paymentWorkflow,
+      })
+      return [selectionBubble, ...nextReplies]
+    }
+
     const flowZone = message.flowData.zone_number
     const flowAddress = message.flowData.address
     if (typeof flowAddress === 'string' && flowAddress.trim().length >= 3) {
@@ -1311,23 +1440,14 @@ export async function handleClientMessage(params: {
         return [greetBubble, t(lang, 'menuEmpty', { merchant: tenant.merchant.name })]
       }
 
-      const catList = buildCategoryMenuList({
-        categories: catalog.categories,
-        products: catalog.products,
-        merchantName: tenant.merchant.name,
+      const menuReply = await buildMenuReply({
+        tenant,
+        catalog,
+        customerPhone,
         lang,
-        brandName: appEnv.PLATFORM_BRAND_NAME,
+        appEnv,
       })
-      return [
-        greetBubble,
-        {
-          type: 'list',
-          body: catList.body,
-          buttonText: catList.buttonText,
-          sections: catList.sections,
-          footer: catList.footer,
-        },
-      ]
+      return [greetBubble, menuReply]
     }
 
     // Customer already typed or spoke an order -> go straight to AI ordering!

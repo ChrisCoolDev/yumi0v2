@@ -213,6 +213,26 @@ export async function removeCartItem(
   return { ok: deleted.length > 0 }
 }
 
+export async function removeCartItemById(
+  db: Database,
+  merchantId: string,
+  customerPhone: string,
+  cartItemId: string,
+): Promise<{ ok: boolean }> {
+  const cartId = await getOrCreateCart(db, merchantId, customerPhone)
+
+  const deleted = await db
+    .delete(schema.cartItems)
+    .where(and(eq(schema.cartItems.cartId, cartId), eq(schema.cartItems.id, cartItemId)))
+    .returning({ id: schema.cartItems.id })
+
+  if (deleted.length > 0) {
+    await db.update(schema.carts).set({ updatedAt: new Date() }).where(eq(schema.carts.id, cartId))
+  }
+
+  return { ok: deleted.length > 0 }
+}
+
 export async function clearCart(
   db: Database,
   merchantId: string,

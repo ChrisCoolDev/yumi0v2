@@ -824,6 +824,7 @@ export const getStoreWebhookEventsFn = createServerFn({ method: 'GET' })
     return {
       endpoints: {
         whatsapp: `${baseUrl}/api/webhooks/whatsapp`,
+        whatsappFlow: `${baseUrl}/api/webhooks/whatsapp-flow`,
         notchpay: `${baseUrl}/api/webhooks/notchpay`,
       },
       events: rows.map((row) => ({
