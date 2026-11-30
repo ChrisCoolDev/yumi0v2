@@ -52,13 +52,11 @@ export type BotReply =
       footer?: string
     }
   | {
-      type: 'flow'
+      type: 'cta_url'
       body: string
+      displayText: string
+      url: string
       footer?: string
-      flowId: string
-      flowToken: string
-      flowCta: string
-      mode?: 'draft' | 'published'
       fallbackList?: {
         body: string
         buttonText: string
@@ -66,6 +64,52 @@ export type BotReply =
         footer?: string
       }
     }
+  | {
+      type: 'flow'
+      body: string
+      footer?: string
+      flowId: string
+      flowToken: string
+      flowCta: string
+      mode?: 'draft' | 'published'
+      fallbackCtaUrl?: {
+        body: string
+        displayText: string
+        url: string
+        footer?: string
+      }
+      fallbackList?: {
+        body: string
+        buttonText: string
+        sections: InteractiveListSection[]
+        footer?: string
+      }
+    }
+
+export function resolveMenuDeliveryStrategy(params: {
+  menuMode: 'auto' | 'miniapp' | 'flow' | 'list'
+  hasFlowConfig: boolean
+  flowMode: 'draft' | 'published'
+  publicHttpsUrl: string | null
+}): 'flow' | 'cta_url' | 'list' {
+  const { menuMode, hasFlowConfig, flowMode, publicHttpsUrl } = params
+  if (menuMode === 'list') return 'list'
+  if (menuMode === 'miniapp') return publicHttpsUrl ? 'cta_url' : 'list'
+  if (menuMode === 'flow') {
+    if (hasFlowConfig) return 'flow'
+    return publicHttpsUrl ? 'cta_url' : 'list'
+  }
+  // 'auto': use published Meta Flow if explicitly configured & published; otherwise prefer Mini-App CTA
+  if (hasFlowConfig && flowMode === 'published') return 'flow'
+  if (publicHttpsUrl) return 'cta_url'
+  return hasFlowConfig ? 'flow' : 'list'
+}
+
+export function extractPublicHttpsBaseUrl(appEnv: AppEnv): string | null {
+  const candidate = (appEnv.PUBLIC_APP_URL || appEnv.BETTER_AUTH_URL || '').trim().replace(/\/$/, '')
+  if (!candidate.startsWith('https://')) return null
+  return candidate
+}
 
 async function buildMenuReply(params: {
   tenant: ResolvedWhatsAppTenant
@@ -84,12 +128,52 @@ async function buildMenuReply(params: {
     lang,
     brandName,
   })
+  const fallbackList = {
+    body: catList.body,
+    buttonText: catList.buttonText,
+    sections: catList.sections,
+    footer: catList.footer,
+  }
 
-  if (
-    tenant.whatsapp.flowId &&
-    appEnv.WHATSAPP_FLOW_PRIVATE_KEY &&
-    appEnv.APP_ENCRYPTION_KEY
-  ) {
+  const publicHttpsUrl = extractPublicHttpsBaseUrl(appEnv)
+  const hasFlowConfig = Boolean(
+    tenant.whatsapp.flowId && appEnv.WHATSAPP_FLOW_PRIVATE_KEY && appEnv.APP_ENCRYPTION_KEY,
+  )
+  const strategy = resolveMenuDeliveryStrategy({
+    menuMode: appEnv.WHATSAPP_MENU_MODE,
+    hasFlowConfig,
+    flowMode: appEnv.WHATSAPP_FLOW_MODE,
+    publicHttpsUrl,
+  })
+
+  const ctaLabel = lang === 'en' ? 'View menu' : 'Voir le menu'
+  const interactiveBody =
+    lang === 'en'
+      ? `Here is the *${tenant.merchant.name}* menu! Tap below to browse with photos, or write/voice your order directly.`
+      : `Voici le menu de *${tenant.merchant.name}* ! Ouvre le menu interactif ci-dessous, ou écris/dicte directement ta commande.`
+
+  let miniAppCta:
+    | { body: string; displayText: string; url: string; footer?: string }
+    | undefined
+  if (publicHttpsUrl && appEnv.APP_ENCRYPTION_KEY) {
+    const token = await createFlowToken(
+      {
+        merchantId: tenant.merchant.id,
+        customerPhone,
+        lang,
+        ttlSeconds: 86_400,
+      },
+      appEnv.APP_ENCRYPTION_KEY,
+    )
+    miniAppCta = {
+      body: interactiveBody,
+      displayText: ctaLabel,
+      url: `${publicHttpsUrl}/m/${tenant.merchant.slug}?t=${encodeURIComponent(token)}`,
+      footer,
+    }
+  }
+
+  if (strategy === 'flow' && tenant.whatsapp.flowId && appEnv.APP_ENCRYPTION_KEY) {
     const flowToken = await createFlowToken(
       {
         merchantId: tenant.merchant.id,
@@ -98,25 +182,25 @@ async function buildMenuReply(params: {
       },
       appEnv.APP_ENCRYPTION_KEY,
     )
-    const body =
-      lang === 'en'
-        ? `Here is the *${tenant.merchant.name}* menu! Tap below to browse with photos, or write/voice your order directly.`
-        : `Voici le menu de *${tenant.merchant.name}* ! Ouvre le menu interactif ci-dessous, ou écris/dicte directement ta commande.`
 
     return {
       type: 'flow',
-      body,
+      body: interactiveBody,
       footer,
       flowId: tenant.whatsapp.flowId,
       flowToken,
-      flowCta: lang === 'en' ? 'View menu' : 'Voir le menu',
+      flowCta: ctaLabel,
       mode: appEnv.WHATSAPP_FLOW_MODE,
-      fallbackList: {
-        body: catList.body,
-        buttonText: catList.buttonText,
-        sections: catList.sections,
-        footer: catList.footer,
-      },
+      ...(miniAppCta ? { fallbackCtaUrl: miniAppCta } : {}),
+      fallbackList,
+    }
+  }
+
+  if (strategy === 'cta_url' && miniAppCta) {
+    return {
+      type: 'cta_url',
+      ...miniAppCta,
+      fallbackList,
     }
   }
 
@@ -1141,6 +1225,97 @@ async function runAiOrderingTurn(params: {
   }
 }
 
+export async function continueCheckoutAfterMenuSelection(params: {
+  db: Database
+  tenant: ResolvedWhatsAppTenant
+  creds: { phoneNumberId: string; accessToken: string; apiVersion?: string }
+  customerPhone: string
+  customerName: string
+  session: ConversationSessionState
+  customerMemory?: CustomerMemory
+  lang: Lang
+  appEnv: AppEnv
+  paymentWorkflow?: Workflow
+}): Promise<BotReply[]> {
+  const {
+    db,
+    tenant,
+    creds,
+    customerPhone,
+    customerName,
+    session,
+    customerMemory,
+    lang,
+    appEnv,
+    paymentWorkflow,
+  } = params
+  const merchantId = tenant.merchant.id
+
+  const cart = await getCartWithItems(db, merchantId, customerPhone)
+  if (cart.items.length === 0) {
+    return [t(lang, 'cartEmpty')]
+  }
+
+  const itemsDesc = cart.items
+    .map((item) => {
+      const mods = formatItemModifiersText(item.selectedOptions, item.note, lang)
+      const modSuffix = mods ? ` (${mods})` : ''
+      return `• *${item.quantity}x* ${item.name}${modSuffix}`
+    })
+    .join('\n')
+
+  const selectionBubble =
+    lang === 'en'
+      ? `Great choices! Here is your order (*${formatPrice(
+          cart.subtotal,
+          tenant.merchant.currency,
+        )}*):\n${itemsDesc}`
+      : `Super choix ! Voici ta sélection (*${formatPrice(
+          cart.subtotal,
+          tenant.merchant.currency,
+        )}*) :\n${itemsDesc}`
+
+  const { allowDelivery, allowPickup } = tenant.paymentConfig
+  let chosenMode = session.data.collectionMode
+  if (!chosenMode) {
+    if (allowDelivery && !allowPickup) chosenMode = 'delivery'
+    else if (allowPickup && !allowDelivery) chosenMode = 'pickup'
+  }
+
+  if (!chosenMode) {
+    await saveSession(db, merchantId, customerPhone, {
+      step: 'awaiting_collection_mode',
+      greeted: true,
+      data: session.data,
+    })
+    return [
+      selectionBubble,
+      {
+        type: 'buttons',
+        body: t(lang, 'askCollectionAfterBasket'),
+        buttons: [
+          { id: 'mode_delivery', title: t(lang, 'btnDelivery') },
+          { id: 'mode_pickup', title: t(lang, 'btnPickup') },
+        ],
+      },
+    ]
+  }
+
+  const nextReplies = await advanceToScheduleOrAddress({
+    db,
+    tenant,
+    creds,
+    customerPhone,
+    customerName,
+    data: { ...session.data, collectionMode: chosenMode },
+    customerMemory,
+    lang,
+    appEnv,
+    paymentWorkflow,
+  })
+  return [selectionBubble, ...nextReplies]
+}
+
 export async function handleClientMessage(params: {
   db: Database
   tenant: ResolvedWhatsAppTenant
@@ -1294,69 +1469,18 @@ export async function handleClientMessage(params: {
       message.flowData.action === 'checkout' ||
       typeof message.flowData.flow_token === 'string'
     ) {
-      const cart = await getCartWithItems(db, merchantId, customerPhone)
-      if (cart.items.length === 0) {
-        return [t(lang, 'cartEmpty')]
-      }
-
-      const itemsDesc = cart.items
-        .map((item) => {
-          const mods = formatItemModifiersText(item.selectedOptions, item.note, lang)
-          const modSuffix = mods ? ` (${mods})` : ''
-          return `• *${item.quantity}x* ${item.name}${modSuffix}`
-        })
-        .join('\n')
-
-      const selectionBubble =
-        lang === 'en'
-          ? `Great choices! Here is your order (*${formatPrice(
-              cart.subtotal,
-              tenant.merchant.currency,
-            )}*):\n${itemsDesc}`
-          : `Super choix ! Voici ta sélection (*${formatPrice(
-              cart.subtotal,
-              tenant.merchant.currency,
-            )}*) :\n${itemsDesc}`
-
-      const { allowDelivery, allowPickup } = tenant.paymentConfig
-      let chosenMode = session.data.collectionMode
-      if (!chosenMode) {
-        if (allowDelivery && !allowPickup) chosenMode = 'delivery'
-        else if (allowPickup && !allowDelivery) chosenMode = 'pickup'
-      }
-
-      if (!chosenMode) {
-        await saveSession(db, merchantId, customerPhone, {
-          step: 'awaiting_collection_mode',
-          greeted: true,
-          data: session.data,
-        })
-        return [
-          selectionBubble,
-          {
-            type: 'buttons',
-            body: t(lang, 'askCollectionAfterBasket'),
-            buttons: [
-              { id: 'mode_delivery', title: t(lang, 'btnDelivery') },
-              { id: 'mode_pickup', title: t(lang, 'btnPickup') },
-            ],
-          },
-        ]
-      }
-
-      const nextReplies = await advanceToScheduleOrAddress({
+      return continueCheckoutAfterMenuSelection({
         db,
         tenant,
         creds,
         customerPhone,
         customerName: message.pushName,
-        data: { ...session.data, collectionMode: chosenMode },
+        session,
         customerMemory,
         lang,
         appEnv,
         paymentWorkflow,
       })
-      return [selectionBubble, ...nextReplies]
     }
 
     const flowZone = message.flowData.zone_number

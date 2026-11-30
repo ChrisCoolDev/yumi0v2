@@ -13,6 +13,8 @@ const envSchema = z.object({
   GEMINI_MODEL: z.string().optional().default('gemini-flash-lite-latest'),
   CF_AI_GATEWAY_ID: z.string().optional().default(''),
   PLATFORM_BRAND_NAME: z.string().optional().default('Yumika'),
+  PUBLIC_APP_URL: z.string().optional().default(''),
+  WHATSAPP_MENU_MODE: z.enum(['auto', 'miniapp', 'flow', 'list']).optional().default('auto'),
   WHATSAPP_FLOW_PRIVATE_KEY: z.string().optional().default(''),
   WHATSAPP_FLOW_MODE: z.enum(['draft', 'published']).optional().default('published'),
 })

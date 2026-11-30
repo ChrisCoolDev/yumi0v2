@@ -18,6 +18,7 @@ import { Route as AdminDevelopersRouteImport } from './routes/admin.developers'
 import { Route as AdminInvitationsRouteImport } from './routes/admin.invitations'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
+import { Route as MSlugRouteImport } from './routes/m.$slug'
 import { Route as StoreSlugRouteImport } from './routes/store.$slug'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiWebhooksNotchpayRouteImport } from './routes/api/webhooks/notchpay'
@@ -74,6 +75,11 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
 const InviteTokenRoute = InviteTokenRouteImport.update({
   id: '/invite/$token',
   path: '/invite/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MSlugRoute = MSlugRouteImport.update({
+  id: '/m/$slug',
+  path: '/m/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StoreSlugRoute = StoreSlugRouteImport.update({
@@ -146,6 +152,7 @@ export interface FileRoutesByFullPath {
   '/admin/invitations': typeof AdminInvitationsRoute
   '/api/health': typeof ApiHealthRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/m/$slug': typeof MSlugRoute
   '/store/$slug': typeof StoreSlugRouteWithChildren
   '/admin/': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -168,6 +175,7 @@ export interface FileRoutesByTo {
   '/admin/invitations': typeof AdminInvitationsRoute
   '/api/health': typeof ApiHealthRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/m/$slug': typeof MSlugRoute
   '/admin': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/webhooks/notchpay': typeof ApiWebhooksNotchpayRoute
@@ -191,6 +199,7 @@ export interface FileRoutesById {
   '/admin/invitations': typeof AdminInvitationsRoute
   '/api/health': typeof ApiHealthRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/m/$slug': typeof MSlugRoute
   '/store/$slug': typeof StoreSlugRouteWithChildren
   '/admin/': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -216,6 +225,7 @@ export interface FileRouteTypes {
     | '/admin/invitations'
     | '/api/health'
     | '/invite/$token'
+    | '/m/$slug'
     | '/store/$slug'
     | '/admin/'
     | '/api/auth/$'
@@ -238,6 +248,7 @@ export interface FileRouteTypes {
     | '/admin/invitations'
     | '/api/health'
     | '/invite/$token'
+    | '/m/$slug'
     | '/admin'
     | '/api/auth/$'
     | '/api/webhooks/notchpay'
@@ -260,6 +271,7 @@ export interface FileRouteTypes {
     | '/admin/invitations'
     | '/api/health'
     | '/invite/$token'
+    | '/m/$slug'
     | '/store/$slug'
     | '/admin/'
     | '/api/auth/$'
@@ -282,6 +294,7 @@ export interface RootRouteChildren {
   SelectStoreRoute: typeof SelectStoreRoute
   ApiHealthRoute: typeof ApiHealthRoute
   InviteTokenRoute: typeof InviteTokenRoute
+  MSlugRoute: typeof MSlugRoute
   StoreSlugRoute: typeof StoreSlugRouteWithChildren
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiWebhooksNotchpayRoute: typeof ApiWebhooksNotchpayRoute
@@ -352,6 +365,13 @@ declare module '@tanstack/react-router' {
       path: '/invite/$token'
       fullPath: '/invite/$token'
       preLoaderRoute: typeof InviteTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/m/$slug': {
+      id: '/m/$slug'
+      path: '/m/$slug'
+      fullPath: '/m/$slug'
+      preLoaderRoute: typeof MSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/store/$slug': {
@@ -486,6 +506,7 @@ const rootRouteChildren: RootRouteChildren = {
   SelectStoreRoute: SelectStoreRoute,
   ApiHealthRoute: ApiHealthRoute,
   InviteTokenRoute: InviteTokenRoute,
+  MSlugRoute: MSlugRoute,
   StoreSlugRoute: StoreSlugRouteWithChildren,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiWebhooksNotchpayRoute: ApiWebhooksNotchpayRoute,

@@ -2,10 +2,12 @@ import { eq } from 'drizzle-orm'
 import { createDb, schema } from '@/db'
 import { parseEnv } from '@/lib/env'
 import { logger } from '@/lib/logger'
+import type { BotReply } from './bot/client-fsm'
 import { handleIncomingBotMessage } from './bot/handler'
 import {
   markAsRead,
   sendButtonMessage,
+  sendCtaUrlMessage,
   sendFlowMessage,
   sendListMessage,
   sendTextMessage,
@@ -13,6 +15,94 @@ import {
 } from './providers/whatsapp'
 import type { WhatsAppQueueJob } from './queue-types'
 import { resolveTenantByPhoneNumberId } from './whatsapp-tenant'
+
+export async function sendBotReplies(params: {
+  creds: WhatsAppCredentials
+  to: string
+  merchantId: string
+  replies: BotReply[]
+}): Promise<void> {
+  const { creds, to, merchantId, replies } = params
+
+  for (let i = 0; i < replies.length; i++) {
+    const bubble = replies[i]
+    if (typeof bubble === 'string') {
+      await sendTextMessage(creds, to, bubble)
+    } else if (bubble.type === 'buttons') {
+      await sendButtonMessage(creds, to, bubble.body, bubble.buttons, bubble.footer)
+    } else if (bubble.type === 'list') {
+      await sendListMessage(
+        creds,
+        to,
+        bubble.body,
+        bubble.buttonText,
+        bubble.sections,
+        bubble.footer,
+      )
+    } else if (bubble.type === 'cta_url') {
+      try {
+        await sendCtaUrlMessage(creds, to, bubble)
+      } catch (ctaErr) {
+        logger.warn('WhatsApp cta_url send failed, falling back to interactive list', {
+          merchantId,
+          error: ctaErr instanceof Error ? ctaErr.message : String(ctaErr),
+        })
+        if (bubble.fallbackList) {
+          await sendListMessage(
+            creds,
+            to,
+            bubble.fallbackList.body,
+            bubble.fallbackList.buttonText,
+            bubble.fallbackList.sections,
+            bubble.fallbackList.footer,
+          )
+        } else {
+          throw ctaErr
+        }
+      }
+    } else if (bubble.type === 'flow') {
+      try {
+        await sendFlowMessage(creds, to, bubble)
+      } catch (flowErr) {
+        logger.warn('WhatsApp Flow send failed, applying fallback', {
+          merchantId,
+          flowId: bubble.flowId,
+          error: flowErr instanceof Error ? flowErr.message : String(flowErr),
+        })
+        if (bubble.fallbackCtaUrl) {
+          try {
+            await sendCtaUrlMessage(creds, to, bubble.fallbackCtaUrl)
+            continue
+          } catch (ctaFallbackErr) {
+            logger.warn('Mini-App cta_url fallback failed, trying list', {
+              merchantId,
+              error:
+                ctaFallbackErr instanceof Error
+                  ? ctaFallbackErr.message
+                  : String(ctaFallbackErr),
+            })
+          }
+        }
+        if (bubble.fallbackList) {
+          await sendListMessage(
+            creds,
+            to,
+            bubble.fallbackList.body,
+            bubble.fallbackList.buttonText,
+            bubble.fallbackList.sections,
+            bubble.fallbackList.footer,
+          )
+        } else {
+          throw flowErr
+        }
+      }
+    }
+
+    if (i < replies.length - 1) {
+      await new Promise((r) => setTimeout(r, 150))
+    }
+  }
+}
 
 export async function processWhatsAppJob(
   job: WhatsAppQueueJob,
@@ -62,49 +152,12 @@ export async function processWhatsAppJob(
       paymentWorkflow: envObj.PAYMENT_WORKFLOW as Workflow | undefined,
     })
 
-    for (let i = 0; i < replies.length; i++) {
-      const bubble = replies[i]
-      if (typeof bubble === 'string') {
-        await sendTextMessage(creds, job.message.from, bubble)
-      } else if (bubble.type === 'buttons') {
-        await sendButtonMessage(creds, job.message.from, bubble.body, bubble.buttons, bubble.footer)
-      } else if (bubble.type === 'list') {
-        await sendListMessage(
-          creds,
-          job.message.from,
-          bubble.body,
-          bubble.buttonText,
-          bubble.sections,
-          bubble.footer,
-        )
-      } else if (bubble.type === 'flow') {
-        try {
-          await sendFlowMessage(creds, job.message.from, bubble)
-        } catch (flowErr) {
-          logger.warn('WhatsApp Flow send failed, falling back to interactive list', {
-            merchantId: tenant.merchant.id,
-            flowId: bubble.flowId,
-            error: flowErr instanceof Error ? flowErr.message : String(flowErr),
-          })
-          if (bubble.fallbackList) {
-            await sendListMessage(
-              creds,
-              job.message.from,
-              bubble.fallbackList.body,
-              bubble.fallbackList.buttonText,
-              bubble.fallbackList.sections,
-              bubble.fallbackList.footer,
-            )
-          } else {
-            throw flowErr
-          }
-        }
-      }
-
-      if (i < replies.length - 1) {
-        await new Promise((r) => setTimeout(r, 150))
-      }
-    }
+    await sendBotReplies({
+      creds,
+      to: job.message.from,
+      merchantId: tenant.merchant.id,
+      replies,
+    })
 
     await Promise.all([
       markReadPromise,

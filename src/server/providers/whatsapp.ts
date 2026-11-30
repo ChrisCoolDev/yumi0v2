@@ -596,6 +596,35 @@ export async function sendFlowMessage(
   })
 }
 
+export async function sendCtaUrlMessage(
+  creds: WhatsAppCredentials,
+  to: string,
+  params: {
+    body: string
+    displayText: string
+    url: string
+    footer?: string
+  },
+): Promise<void> {
+  const cleanFooter = params.footer?.trim()
+  await sendMetaRequest(creds, {
+    to,
+    type: 'interactive',
+    interactive: {
+      type: 'cta_url',
+      body: { text: params.body },
+      ...(cleanFooter ? { footer: { text: cleanFooter.slice(0, 60) } } : {}),
+      action: {
+        name: 'cta_url',
+        parameters: {
+          display_text: params.displayText.slice(0, 20),
+          url: params.url,
+        },
+      },
+    },
+  })
+}
+
 export async function downloadMedia(
   creds: WhatsAppCredentials,
   mediaId: string,
