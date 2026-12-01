@@ -2,6 +2,10 @@
 
 Record significant architectural choices made during `/grill-with-docs` or `/to-spec` here as `NNN-<short-title>.md`.
 
+## Index
+
+- [ADR-001: Cloudflare R2 Media Storage & Worker Proxy for Storefront HD Images](./001-r2-media-storage-and-storefront-images.md) (Accepted, 2026-12-01)
+
 ## Format
 
 ```markdown
