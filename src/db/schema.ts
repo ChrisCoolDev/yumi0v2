@@ -199,6 +199,7 @@ export const productCategories = pgTable(
       .references(() => merchants.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     nameEn: text('name_en'),
+    icon: text('icon'),
     imageUrl: text('image_url'),
     imageThumbBase64: text('image_thumb_base64'),
     sortOrder: integer('sort_order').notNull().default(0),

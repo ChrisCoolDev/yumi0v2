@@ -14,8 +14,9 @@ import {
   useToast,
   type DataTableColumn,
 } from '@/components/ui'
-import { compressImageFileToBase64 } from '@/lib/image-compress'
+import { compressImageFileToBase64, uploadCompressedMediaToR2 } from '@/lib/image-compress'
 import type { ProductOptionGroup } from '@/lib/product-options'
+import { CATEGORY_ICON_KEYS, CATEGORY_VISUAL_REGISTRY } from '@/lib/storefront'
 import {
   deleteCategoryFn,
   deleteProductFn,
@@ -59,6 +60,8 @@ function StoreCatalogPage() {
     id: undefined as string | undefined,
     name: '',
     nameEn: '',
+    icon: '',
+    imageUrl: '',
     imageThumbBase64: '',
     sortOrder: 0,
   })
@@ -106,6 +109,8 @@ function StoreCatalogPage() {
         id: cat.id,
         name: cat.name,
         nameEn: cat.nameEn,
+        icon: cat.icon ?? '',
+        imageUrl: cat.imageUrl ?? '',
         imageThumbBase64: cat.imageThumbBase64 ?? '',
         sortOrder: cat.sortOrder,
       })
@@ -114,6 +119,8 @@ function StoreCatalogPage() {
         id: undefined,
         name: '',
         nameEn: '',
+        icon: '',
+        imageUrl: '',
         imageThumbBase64: '',
         sortOrder: categories.length + 1,
       })
@@ -127,11 +134,20 @@ function StoreCatalogPage() {
     if (!file) return
     setCatCompressing(true)
     try {
-      const { base64, bytes } = await compressImageFileToBase64(file)
-      setCatForm((p) => ({ ...p, imageThumbBase64: base64 }))
-      showToast(`Miniature compressee (${Math.ceil(bytes / 1024)} Ko).`)
+      const [r2Result, thumbResult] = await Promise.all([
+        uploadCompressedMediaToR2(slug, file, 'categories'),
+        compressImageFileToBase64(file),
+      ])
+      setCatForm((p) => ({
+        ...p,
+        imageUrl: r2Result.url,
+        imageThumbBase64: thumbResult.base64,
+      }))
+      showToast(
+        `Photo categorie R2 (${Math.ceil(r2Result.bytes / 1024)} Ko) + miniature Flow (${Math.ceil(thumbResult.bytes / 1024)} Ko) pretes.`,
+      )
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Erreur compression image.', 'error')
+      showToast(err instanceof Error ? err.message : 'Erreur compression/envoi image.', 'error')
     } finally {
       setCatCompressing(false)
     }
@@ -556,12 +572,53 @@ function StoreCatalogPage() {
 
           <div className="space-y-2">
             <span className="block text-[12px] font-medium text-[#1A1F36]">
-              Miniature categorie (compressee &lt; 25 Ko pour WhatsApp Flow)
+              Icone vitrine (si aucune photo HD n&apos;est definie)
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCatForm((p) => ({ ...p, icon: '' }))}
+                className={`rounded-[6px] border px-2.5 py-1.5 text-[12px] font-medium transition ${
+                  catForm.icon === ''
+                    ? 'border-[#1A1F36] bg-[#1A1F36] text-white'
+                    : 'border-[#E5E7EB] bg-white text-[#444444] hover:bg-[#F7F9FC]'
+                }`}
+              >
+                Aucune
+              </button>
+              {CATEGORY_ICON_KEYS.map((key) => {
+                const entry = CATEGORY_VISUAL_REGISTRY[key]
+                const selected = catForm.icon === key
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setCatForm((p) => ({ ...p, icon: key }))}
+                    className={`inline-flex items-center gap-1 rounded-[6px] border px-2.5 py-1.5 text-[12px] font-medium transition ${
+                      selected
+                        ? 'border-[#1A1F36] bg-[#1A1F36] text-white'
+                        : 'border-[#E5E7EB] bg-white text-[#1A1F36] hover:bg-[#F7F9FC]'
+                    }`}
+                  >
+                    <span>{entry.emoji}</span>
+                    <span>{entry.labelFr}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <span className="block text-[12px] font-medium text-[#1A1F36]">
+              Photo categorie (HD R2 + miniature &lt; 25 Ko pour WhatsApp Flow)
             </span>
             <div className="flex items-center gap-3">
-              {catForm.imageThumbBase64 ? (
+              {catForm.imageUrl || catForm.imageThumbBase64 ? (
                 <img
-                  src={`data:image/jpeg;base64,${catForm.imageThumbBase64}`}
+                  src={
+                    catForm.imageUrl ||
+                    `data:image/jpeg;base64,${catForm.imageThumbBase64}`
+                  }
                   alt="Apercu"
                   className="h-12 w-12 rounded-[6px] border border-[#E5E7EB] object-cover"
                 />
@@ -572,7 +629,7 @@ function StoreCatalogPage() {
               )}
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-[6px] border border-[#E5E7EB] bg-white px-3 py-1.5 text-[12px] font-medium text-[#1A1F36] hover:bg-[#F7F9FC]">
                 <Upload className="h-3.5 w-3.5" />
-                {catCompressing ? 'Compression...' : 'Choisir une image'}
+                {catCompressing ? 'Envoi...' : 'Choisir une image'}
                 <input
                   type="file"
                   accept="image/*"
@@ -581,12 +638,14 @@ function StoreCatalogPage() {
                   disabled={catCompressing}
                 />
               </label>
-              {catForm.imageThumbBase64 && (
+              {(catForm.imageUrl || catForm.imageThumbBase64) && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => setCatForm((p) => ({ ...p, imageThumbBase64: '' }))}
+                  onClick={() =>
+                    setCatForm((p) => ({ ...p, imageUrl: '', imageThumbBase64: '' }))
+                  }
                 >
                   Retirer
                 </Button>

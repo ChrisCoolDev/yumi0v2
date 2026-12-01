@@ -7,6 +7,8 @@ export interface CatalogCategory {
   id: string
   name: string
   nameEn: string | null
+  icon?: string | null
+  imageUrl?: string | null
   imageThumbBase64?: string | null
   sortOrder: number
 }
@@ -39,6 +41,8 @@ export async function loadMerchantCatalog(
         id: schema.productCategories.id,
         name: schema.productCategories.name,
         nameEn: schema.productCategories.nameEn,
+        icon: schema.productCategories.icon,
+        imageUrl: schema.productCategories.imageUrl,
         imageThumbBase64: schema.productCategories.imageThumbBase64,
         sortOrder: schema.productCategories.sortOrder,
       })

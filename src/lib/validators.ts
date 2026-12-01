@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { isValidMediaKey } from './media-storage'
 import { normalizePhone } from './phone'
 import { productOptionGroupSchema } from './product-options'
+import { CATEGORY_ICON_KEYS } from './storefront'
 
 export const optionalMediaUrlSchema = z
   .string()
@@ -212,6 +213,8 @@ export const saveCategorySchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().trim().min(1, 'Le nom de la categorie est requis.').max(100),
   nameEn: z.string().trim().max(100).optional().default(''),
+  icon: z.enum(CATEGORY_ICON_KEYS).or(z.literal('')).optional().default(''),
+  imageUrl: optionalMediaUrlSchema,
   imageThumbBase64: optionalThumbBase64Schema,
   sortOrder: z.coerce.number().int().min(0).optional().default(0),
 })

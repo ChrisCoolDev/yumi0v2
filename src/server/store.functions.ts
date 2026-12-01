@@ -440,6 +440,8 @@ export const getStoreCatalogFn = createServerFn({ method: 'GET' })
       id: cat.id,
       name: cat.name,
       nameEn: cat.nameEn ?? '',
+      icon: cat.icon ?? '',
+      imageUrl: cat.imageUrl ?? '',
       imageThumbBase64: cat.imageThumbBase64 ?? '',
       sortOrder: cat.sortOrder,
       products: (byCat.get(cat.id) ?? []).map((p) => ({
@@ -470,6 +472,8 @@ export const saveCategoryFn = createServerFn({ method: 'POST' })
         .set({
           name: data.name,
           nameEn: data.nameEn || null,
+          icon: data.icon || null,
+          imageUrl: data.imageUrl || null,
           imageThumbBase64: data.imageThumbBase64 || null,
           sortOrder: data.sortOrder,
           updatedAt: new Date(),
@@ -492,6 +496,8 @@ export const saveCategoryFn = createServerFn({ method: 'POST' })
         merchantId: merchant.id,
         name: data.name,
         nameEn: data.nameEn || null,
+        icon: data.icon || null,
+        imageUrl: data.imageUrl || null,
         imageThumbBase64: data.imageThumbBase64 || null,
         sortOrder: data.sortOrder,
       })

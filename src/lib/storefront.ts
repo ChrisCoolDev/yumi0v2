@@ -1,0 +1,82 @@
+/**
+ * Pure DoorDash-inspired Storefront domain helpers & visual registries
+ * (Vitest-portable, zero `cloudflare:workers` import).
+ */
+
+export const CATEGORY_ICON_KEYS = [
+  'burger',
+  'chicken',
+  'grill',
+  'pasta',
+  'pizza',
+  'sides',
+  'drinks',
+  'desserts',
+  'dish',
+] as const
+
+export type CategoryIconKey = (typeof CATEGORY_ICON_KEYS)[number]
+
+export interface CategoryVisualEntry {
+  key: CategoryIconKey
+  labelFr: string
+  labelEn: string
+  emoji: string
+}
+
+export const CATEGORY_VISUAL_REGISTRY: Record<CategoryIconKey, CategoryVisualEntry> = {
+  burger: { key: 'burger', labelFr: 'Burgers', labelEn: 'Burgers', emoji: '🍔' },
+  chicken: { key: 'chicken', labelFr: 'Poulet', labelEn: 'Chicken', emoji: '🍗' },
+  grill: { key: 'grill', labelFr: 'Grillades', labelEn: 'Grill', emoji: '🍖' },
+  pasta: { key: 'pasta', labelFr: 'Pâtes & Riz', labelEn: 'Pasta & Rice', emoji: '🍝' },
+  pizza: { key: 'pizza', labelFr: 'Pizzas', labelEn: 'Pizza', emoji: '🍕' },
+  sides: { key: 'sides', labelFr: 'Accomp.', labelEn: 'Sides', emoji: '🍟' },
+  drinks: { key: 'drinks', labelFr: 'Boissons', labelEn: 'Drinks', emoji: '🥤' },
+  desserts: { key: 'desserts', labelFr: 'Desserts', labelEn: 'Desserts', emoji: '🍰' },
+  dish: { key: 'dish', labelFr: 'Plats', labelEn: 'Dishes', emoji: '🍽️' },
+}
+
+export function isCategoryIconKey(value: string | null | undefined): value is CategoryIconKey {
+  return Boolean(value && (CATEGORY_ICON_KEYS as readonly string[]).includes(value))
+}
+
+export type ResolvedCategoryVisual =
+  | { kind: 'image'; src: string }
+  | { kind: 'icon'; iconKey: CategoryIconKey; emoji: string }
+
+/**
+ * Resolves Category Visual strictly in priority order:
+ * HD R2/HTTPS imageUrl > curated icon key > legacy Base64 thumbnail > default 'dish' icon.
+ */
+export function resolveCategoryVisual(cat: {
+  imageUrl?: string | null
+  icon?: string | null
+  imageThumbBase64?: string | null
+}): ResolvedCategoryVisual {
+  const imageUrl = cat.imageUrl?.trim()
+  if (imageUrl) {
+    return { kind: 'image', src: imageUrl }
+  }
+
+  if (isCategoryIconKey(cat.icon)) {
+    return {
+      kind: 'icon',
+      iconKey: cat.icon,
+      emoji: CATEGORY_VISUAL_REGISTRY[cat.icon].emoji,
+    }
+  }
+
+  const thumb = cat.imageThumbBase64?.trim()
+  if (thumb) {
+    return {
+      kind: 'image',
+      src: `data:image/jpeg;base64,${thumb}`,
+    }
+  }
+
+  return {
+    kind: 'icon',
+    iconKey: 'dish',
+    emoji: CATEGORY_VISUAL_REGISTRY.dish.emoji,
+  }
+}

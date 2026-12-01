@@ -3,7 +3,6 @@ import { createFileRoute } from '@tanstack/react-router'
 import {
   ArrowLeft,
   CheckCircle2,
-  ChevronRight,
   Clock,
   ExternalLink,
   MapPin,
@@ -17,7 +16,9 @@ import {
   X,
 } from 'lucide-react'
 import { useToast } from '@/components/ui'
+import { CategoryPopover } from '@/components/storefront/CategoryPopover'
 import { buildPublicWhatsAppOrderText } from '@/lib/miniapp-menu'
+import { resolveCategoryVisual } from '@/lib/storefront'
 import {
   computeItemSignature,
   formatItemModifiersText,
@@ -125,32 +126,24 @@ function MiniAppMenuPage() {
     [cartLines],
   )
 
-  const countByCat = React.useMemo(() => {
-    const map = new Map<string, number>()
-    for (const p of data.products) {
-      map.set(p.categoryId, (map.get(p.categoryId) ?? 0) + 1)
-    }
-    return map
-  }, [data.products])
-
   const activeCategory: MenuCategory | null = React.useMemo(
     () => data.categories.find((c) => c.id === selectedCatId) ?? null,
     [data.categories, selectedCatId],
   )
 
+  const activeCategoryProducts = React.useMemo(
+    () => (selectedCatId ? data.products.filter((p) => p.categoryId === selectedCatId) : []),
+    [data.products, selectedCatId],
+  )
+
   const filteredProducts = React.useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (q) {
-      return data.products.filter((p) => {
-        const hay = `${p.name} ${p.nameEn ?? ''} ${p.description ?? ''}`.toLowerCase()
-        return hay.includes(q)
-      })
-    }
-    if (selectedCatId) {
-      return data.products.filter((p) => p.categoryId === selectedCatId)
-    }
-    return []
-  }, [data.products, query, selectedCatId])
+    if (!q) return []
+    return data.products.filter((p) => {
+      const hay = `${p.name} ${p.nameEn ?? ''} ${p.description ?? ''}`.toLowerCase()
+      return hay.includes(q)
+    })
+  }, [data.products, query])
 
   const localizedName = (item: { name: string; nameEn: string | null }) =>
     lang === 'en' && item.nameEn?.trim() ? item.nameEn.trim() : item.name
@@ -508,72 +501,107 @@ function MiniAppMenuPage() {
 
         {/* Main Content */}
         <main className="flex-1 px-4 pt-3">
-          {!selectedCatId && !query.trim() ? (
-            <div className="space-y-2.5">
-              {/* Ma commande row */}
-              {totalCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setCartOpen(true)}
-                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#EB1700]/25 bg-[#FFF5F5] p-3 text-left transition hover:bg-[#FFECEB]"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[10px] border border-[#EB1700]/25 bg-white text-[#EB1700]">
-                      <ShoppingCart className="h-6 w-6" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[15px] font-semibold text-[#191919]">
-                        {lang === 'en' ? 'My order' : 'Ma commande'}
-                      </p>
-                      <p className="text-[12px] text-[#606060]">
-                        {formatMoney(subtotal, data.merchant.currency)}
-                      </p>
-                      <span className="mt-1 inline-block rounded bg-[#EB1700]/10 px-2 py-0.5 text-[11px] font-semibold text-[#EB1700]">
-                        {totalCount}{' '}
-                        {lang === 'en'
-                          ? `item${totalCount > 1 ? 's' : ''}`
-                          : `produit${totalCount > 1 ? 's' : ''}`}
+          {/* Horizontal Category Visual Strip */}
+          {data.categories.length > 0 && !query.trim() && (
+            <section aria-label={lang === 'en' ? 'Categories' : 'Catégories'} className="pb-4">
+              <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1">
+                {data.categories.map((cat) => {
+                  const title = localizedName(cat)
+                  const visual = resolveCategoryVisual(cat)
+                  const isActive = selectedCatId === cat.id
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setSelectedCatId(cat.id)}
+                      className="flex w-[72px] shrink-0 flex-col items-center gap-1.5 text-center"
+                    >
+                      <div
+                        className={`flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border transition ${
+                          isActive
+                            ? 'border-[#EB1700] bg-[#FFF5F5] ring-2 ring-[#EB1700]/20'
+                            : 'border-[#EBEBEB] bg-[#F7F7F7] hover:border-[#D4D4D4]'
+                        }`}
+                      >
+                        {visual.kind === 'image' ? (
+                          <img
+                            src={visual.src}
+                            alt={title}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <span className="text-[26px] leading-none" aria-hidden="true">
+                            {visual.emoji}
+                          </span>
+                        )}
+                      </div>
+                      <span className="line-clamp-2 text-[11px] leading-tight font-semibold text-[#191919]">
+                        {title}
                       </span>
-                    </div>
-                  </div>
-                  <ChevronRight className="h-5 w-5 shrink-0 text-[#606060]" />
-                </button>
-              )}
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+          )}
 
-              {/* Categories list */}
-              {data.categories.length === 0 ? (
+          {!query.trim() ? (
+            <div className="space-y-2.5">
+              {/* Categories / quick browse placeholder until Menu complet in Ticket 05 */}
+              {data.categories.length === 0 && (
                 <div className="rounded-xl border border-[#EBEBEB] bg-[#F7F7F7] p-8 text-center text-[13px] text-[#606060]">
                   {lang === 'en'
                     ? 'No menu items available right now.'
                     : 'Aucun article disponible pour le moment.'}
                 </div>
-              ) : (
+              )}
+              {data.products.length > 0 && (
                 <div className="divide-y divide-[#EBEBEB] overflow-hidden rounded-xl border border-[#EBEBEB] bg-white">
-                  {data.categories.map((cat) => {
-                    const count = countByCat.get(cat.id) ?? 0
-                    const title = localizedName(cat)
+                  {data.products.map((prod) => {
+                    const pName = localizedName(prod)
+                    const hasOpts = (prod.options?.length ?? 0) > 0
+                    const inCartQty = cartLines
+                      .filter((l) => l.productNumber === prod.productNumber)
+                      .reduce((s, l) => s + l.quantity, 0)
+
                     return (
                       <button
-                        key={cat.id}
+                        key={prod.id}
                         type="button"
-                        onClick={() => setSelectedCatId(cat.id)}
-                        className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition hover:bg-[#F7F7F7]"
+                        onClick={() => openProductDetail(prod)}
+                        className="flex w-full items-start justify-between gap-3 px-3.5 py-3 text-left transition hover:bg-[#F7F7F7]"
                       >
-                        <div className="flex min-w-0 items-center gap-3.5">
-                          {renderThumb(cat.imageThumbBase64, title)}
+                        <div className="flex min-w-0 items-start gap-3">
+                          {renderThumb(prod.imageThumbBase64, pName)}
                           <div className="min-w-0">
-                            <p className="truncate text-[15px] font-medium text-[#191919]">
-                              {title}
-                            </p>
-                            <p className="text-[12px] text-[#606060]">
-                              {count}{' '}
-                              {lang === 'en'
-                                ? `item${count > 1 ? 's' : ''}`
-                                : `article${count > 1 ? 's' : ''}`}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[15px] font-medium text-[#191919]">
+                                {pName}
+                              </span>
+                              {inCartQty > 0 && (
+                                <span className="rounded bg-[#EB1700]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#EB1700]">
+                                  ×{inCartQty}
+                                </span>
+                              )}
+                            </div>
+                            {prod.description?.trim() && (
+                              <p className="mt-0.5 line-clamp-2 text-[12px] text-[#606060]">
+                                {prod.description.trim()}
+                              </p>
+                            )}
+                            {hasOpts && (
+                              <span className="mt-1 inline-block text-[11px] font-medium text-[#EB1700]">
+                                {lang === 'en' ? 'Customizable options' : 'Options disponibles'}
+                              </span>
+                            )}
                           </div>
                         </div>
-                        <ChevronRight className="h-5 w-5 shrink-0 text-[#606060]" />
+
+                        <div className="shrink-0 text-right">
+                          <span className="text-[13px] font-semibold text-[#191919] tabular-nums">
+                            {formatMoney(prod.price, data.merchant.currency)}
+                          </span>
+                        </div>
                       </button>
                     )
                   })}
@@ -583,13 +611,9 @@ function MiniAppMenuPage() {
           ) : (
             <div className="space-y-2.5">
               <p className="px-1 text-[12px] font-medium text-[#606060]">
-                {query.trim()
-                  ? lang === 'en'
-                    ? `${filteredProducts.length} result(s)`
-                    : `${filteredProducts.length} résultat(s)`
-                  : lang === 'en'
-                    ? 'What would you like?'
-                    : 'Qu’est-ce qui te ferait plaisir ?'}
+                {lang === 'en'
+                  ? `${filteredProducts.length} result(s)`
+                  : `${filteredProducts.length} résultat(s)`}
               </p>
 
               {filteredProducts.length === 0 ? (
@@ -673,6 +697,21 @@ function MiniAppMenuPage() {
           </div>
         )}
       </div>
+
+      {/* Category 2-column Popover */}
+      {activeCategory && !query.trim() && (
+        <CategoryPopover
+          category={activeCategory}
+          products={activeCategoryProducts}
+          currency={data.merchant.currency}
+          lang={lang}
+          isOpen={data.merchant.isOpen}
+          formatPrice={formatMoney}
+          onClose={() => setSelectedCatId(null)}
+          onSelectProduct={(prod) => openProductDetail(prod)}
+          onAddProduct={(prod) => openProductDetail(prod)}
+        />
+      )}
 
       {/* Product Detail Bottom Sheet */}
       {activeProduct && (
