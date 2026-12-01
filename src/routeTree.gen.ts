@@ -21,6 +21,7 @@ import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as MSlugRouteImport } from './routes/m.$slug'
 import { Route as StoreSlugRouteImport } from './routes/store.$slug'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiMediaSplatRouteImport } from './routes/api/media/$'
 import { Route as ApiWebhooksNotchpayRouteImport } from './routes/api/webhooks/notchpay'
 import { Route as ApiWebhooksWhatsappRouteImport } from './routes/api/webhooks/whatsapp'
 import { Route as ApiWebhooksWhatsappFlowRouteImport } from './routes/api/webhooks/whatsapp-flow'
@@ -31,6 +32,7 @@ import { Route as StoreSlugDevelopersRouteImport } from './routes/store.$slug.de
 import { Route as StoreSlugOnboardingRouteImport } from './routes/store.$slug.onboarding'
 import { Route as StoreSlugOrdersRouteImport } from './routes/store.$slug.orders'
 import { Route as StoreSlugSettingsRouteImport } from './routes/store.$slug.settings'
+import { Route as ApiStoreSlugMediaRouteImport } from './routes/api/store/$slug/media'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -92,6 +94,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMediaSplatRoute = ApiMediaSplatRouteImport.update({
+  id: '/api/media/$',
+  path: '/api/media/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiWebhooksNotchpayRoute = ApiWebhooksNotchpayRouteImport.update({
   id: '/api/webhooks/notchpay',
   path: '/api/webhooks/notchpay',
@@ -142,6 +149,11 @@ const StoreSlugSettingsRoute = StoreSlugSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => StoreSlugRoute,
 } as any)
+const ApiStoreSlugMediaRoute = ApiStoreSlugMediaRouteImport.update({
+  id: '/api/store/$slug/media',
+  path: '/api/store/$slug/media',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -156,6 +168,7 @@ export interface FileRoutesByFullPath {
   '/store/$slug': typeof StoreSlugRouteWithChildren
   '/admin/': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/media/$': typeof ApiMediaSplatRoute
   '/api/webhooks/notchpay': typeof ApiWebhooksNotchpayRoute
   '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
   '/api/webhooks/whatsapp-flow': typeof ApiWebhooksWhatsappFlowRoute
@@ -166,6 +179,7 @@ export interface FileRoutesByFullPath {
   '/store/$slug/orders': typeof StoreSlugOrdersRoute
   '/store/$slug/settings': typeof StoreSlugSettingsRoute
   '/store/$slug/': typeof StoreSlugIndexRoute
+  '/api/store/$slug/media': typeof ApiStoreSlugMediaRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -178,6 +192,7 @@ export interface FileRoutesByTo {
   '/m/$slug': typeof MSlugRoute
   '/admin': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/media/$': typeof ApiMediaSplatRoute
   '/api/webhooks/notchpay': typeof ApiWebhooksNotchpayRoute
   '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
   '/api/webhooks/whatsapp-flow': typeof ApiWebhooksWhatsappFlowRoute
@@ -188,6 +203,7 @@ export interface FileRoutesByTo {
   '/store/$slug/orders': typeof StoreSlugOrdersRoute
   '/store/$slug/settings': typeof StoreSlugSettingsRoute
   '/store/$slug': typeof StoreSlugIndexRoute
+  '/api/store/$slug/media': typeof ApiStoreSlugMediaRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -203,6 +219,7 @@ export interface FileRoutesById {
   '/store/$slug': typeof StoreSlugRouteWithChildren
   '/admin/': typeof AdminIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/media/$': typeof ApiMediaSplatRoute
   '/api/webhooks/notchpay': typeof ApiWebhooksNotchpayRoute
   '/api/webhooks/whatsapp': typeof ApiWebhooksWhatsappRoute
   '/api/webhooks/whatsapp-flow': typeof ApiWebhooksWhatsappFlowRoute
@@ -213,6 +230,7 @@ export interface FileRoutesById {
   '/store/$slug/orders': typeof StoreSlugOrdersRoute
   '/store/$slug/settings': typeof StoreSlugSettingsRoute
   '/store/$slug/': typeof StoreSlugIndexRoute
+  '/api/store/$slug/media': typeof ApiStoreSlugMediaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -229,6 +247,7 @@ export interface FileRouteTypes {
     | '/store/$slug'
     | '/admin/'
     | '/api/auth/$'
+    | '/api/media/$'
     | '/api/webhooks/notchpay'
     | '/api/webhooks/whatsapp'
     | '/api/webhooks/whatsapp-flow'
@@ -239,6 +258,7 @@ export interface FileRouteTypes {
     | '/store/$slug/orders'
     | '/store/$slug/settings'
     | '/store/$slug/'
+    | '/api/store/$slug/media'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -251,6 +271,7 @@ export interface FileRouteTypes {
     | '/m/$slug'
     | '/admin'
     | '/api/auth/$'
+    | '/api/media/$'
     | '/api/webhooks/notchpay'
     | '/api/webhooks/whatsapp'
     | '/api/webhooks/whatsapp-flow'
@@ -261,6 +282,7 @@ export interface FileRouteTypes {
     | '/store/$slug/orders'
     | '/store/$slug/settings'
     | '/store/$slug'
+    | '/api/store/$slug/media'
   id:
     | '__root__'
     | '/'
@@ -275,6 +297,7 @@ export interface FileRouteTypes {
     | '/store/$slug'
     | '/admin/'
     | '/api/auth/$'
+    | '/api/media/$'
     | '/api/webhooks/notchpay'
     | '/api/webhooks/whatsapp'
     | '/api/webhooks/whatsapp-flow'
@@ -285,6 +308,7 @@ export interface FileRouteTypes {
     | '/store/$slug/orders'
     | '/store/$slug/settings'
     | '/store/$slug/'
+    | '/api/store/$slug/media'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -297,9 +321,11 @@ export interface RootRouteChildren {
   MSlugRoute: typeof MSlugRoute
   StoreSlugRoute: typeof StoreSlugRouteWithChildren
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiMediaSplatRoute: typeof ApiMediaSplatRoute
   ApiWebhooksNotchpayRoute: typeof ApiWebhooksNotchpayRoute
   ApiWebhooksWhatsappRoute: typeof ApiWebhooksWhatsappRoute
   ApiWebhooksWhatsappFlowRoute: typeof ApiWebhooksWhatsappFlowRoute
+  ApiStoreSlugMediaRoute: typeof ApiStoreSlugMediaRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -388,6 +414,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/media/$': {
+      id: '/api/media/$'
+      path: '/api/media/$'
+      fullPath: '/api/media/$'
+      preLoaderRoute: typeof ApiMediaSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/webhooks/notchpay': {
       id: '/api/webhooks/notchpay'
       path: '/api/webhooks/notchpay'
@@ -458,6 +491,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StoreSlugSettingsRouteImport
       parentRoute: typeof StoreSlugRoute
     }
+    '/api/store/$slug/media': {
+      id: '/api/store/$slug/media'
+      path: '/api/store/$slug/media'
+      fullPath: '/api/store/$slug/media'
+      preLoaderRoute: typeof ApiStoreSlugMediaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -509,9 +549,11 @@ const rootRouteChildren: RootRouteChildren = {
   MSlugRoute: MSlugRoute,
   StoreSlugRoute: StoreSlugRouteWithChildren,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiMediaSplatRoute: ApiMediaSplatRoute,
   ApiWebhooksNotchpayRoute: ApiWebhooksNotchpayRoute,
   ApiWebhooksWhatsappRoute: ApiWebhooksWhatsappRoute,
   ApiWebhooksWhatsappFlowRoute: ApiWebhooksWhatsappFlowRoute,
+  ApiStoreSlugMediaRoute: ApiStoreSlugMediaRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -7,6 +7,12 @@
   "ai": {
     "binding": "AI"
   },
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "yumika-media"
+    }
+  ],
   "durable_objects": {
     "bindings": [
       {
