@@ -6,16 +6,14 @@ import {
   Clock,
   ExternalLink,
   MapPin,
-  Minus,
-  Plus,
   Search,
   ShoppingCart,
   Store,
-  Trash2,
   UtensilsCrossed,
   X,
 } from 'lucide-react'
 import { useToast } from '@/components/ui'
+import { CartDrawer } from '@/components/storefront/CartDrawer'
 import { CategoryPopover } from '@/components/storefront/CategoryPopover'
 import { FeaturedCarousel } from '@/components/storefront/FeaturedCarousel'
 import { ProductCard } from '@/components/storefront/ProductCard'
@@ -24,7 +22,6 @@ import { buildPublicWhatsAppOrderText } from '@/lib/miniapp-menu'
 import { canQuickAddProduct, getFeaturedProducts, resolveCategoryVisual } from '@/lib/storefront'
 import {
   computeItemSignature,
-  formatItemModifiersText,
   resolveSelectedOptions,
   type ProductOptionGroup,
   type SelectedOption,
@@ -339,22 +336,22 @@ function MiniAppMenuPage() {
 
   if (submitResult) {
     return (
-      <div className="min-h-screen bg-[#0B141A] text-[#E9EDEF]">
-        <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-6 text-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#00A884]/15 text-[#00A884]">
+      <div className="min-h-screen bg-white text-[#191919] sm:bg-[#F7F7F7]">
+        <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-white px-6 text-center sm:shadow-sm">
+          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#E6F7ED] text-[#0D7A3E]">
             <CheckCircle2 className="h-9 w-9" />
           </div>
-          <h1 className="mt-5 text-[22px] font-bold">
+          <h1 className="mt-5 text-[22px] font-extrabold text-[#191919]">
             {lang === 'en' ? 'Order sent to WhatsApp!' : 'Commande transmise sur WhatsApp !'}
           </h1>
-          <p className="mt-2 text-[14px] leading-relaxed text-[#8696A0]">
+          <p className="mt-2 text-[14px] leading-relaxed text-[#606060]">
             {lang === 'en'
               ? `${submitResult.itemsCount} item(s) saved (${formatMoney(submitResult.subtotal, data.merchant.currency)}). Return to WhatsApp to choose delivery & payment.`
               : `${submitResult.itemsCount} article(s) enregistré(s) (${formatMoney(submitResult.subtotal, data.merchant.currency)}). Retourne dans WhatsApp pour finaliser la livraison et le paiement.`}
           </p>
           <a
             href={submitResult.whatsappReturnUrl}
-            className="mt-7 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#00A884] px-5 py-3.5 text-[15px] font-semibold text-[#0B141A] shadow-lg transition hover:bg-[#06CF9C]"
+            className="mt-7 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#EB1700] px-5 py-3.5 text-[15px] font-bold text-white shadow-md transition hover:bg-[#D41400]"
           >
             {lang === 'en' ? 'Back to WhatsApp chat' : 'Retourner sur WhatsApp'}
             <ExternalLink className="h-4 w-4" />
@@ -362,11 +359,11 @@ function MiniAppMenuPage() {
           <button
             type="button"
             onClick={() => setSubmitResult(null)}
-            className="mt-4 text-[13px] font-medium text-[#8696A0] hover:text-[#E9EDEF]"
+            className="mt-4 text-[13px] font-semibold text-[#606060] hover:text-[#191919]"
           >
             {lang === 'en' ? 'Modify my selection' : 'Modifier ma sélection'}
           </button>
-          <p className="mt-8 text-[11px] text-[#667781]">powered by {data.brandName}</p>
+          <p className="mt-8 text-[11px] text-[#9CA3AF]">powered by {data.brandName}</p>
         </div>
       </div>
     )
@@ -667,21 +664,23 @@ function MiniAppMenuPage() {
           )}
         </main>
 
-        {/* Sticky Bottom Cart Bar */}
+        {/* Sticky Bottom Red Cart Bar (DoorDash style) */}
         {totalCount > 0 && (
-          <div className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#222E35] bg-[#111B21]/95 px-4 py-3 backdrop-blur">
+          <div className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#EBEBEB] bg-white/95 px-4 py-3 backdrop-blur">
             <div className="mx-auto max-w-md">
               <button
                 type="button"
                 onClick={() => setCartOpen(true)}
-                className="flex w-full items-center justify-between rounded-full bg-[#00A884] px-5 py-3 text-[14px] font-bold text-[#0B141A] shadow-lg transition hover:bg-[#06CF9C]"
+                className="flex w-full items-center justify-between rounded-full bg-[#EB1700] px-5 py-3.5 text-[14px] font-bold text-white shadow-lg transition hover:bg-[#D41400]"
               >
-                <span className="flex items-center gap-2">
-                  <ShoppingCart className="h-4 w-4" />
-                  {lang === 'en' ? 'My order' : 'Ma commande'} ({totalCount})
+                <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-white/20 px-1.5 text-[12px] font-extrabold tabular-nums">
+                  {totalCount}
                 </span>
-                <span className="tabular-nums">
-                  {formatMoney(subtotal, data.merchant.currency)} →
+                <span className="text-[15px]">
+                  {lang === 'en' ? 'View cart' : 'Voir le panier'}
+                </span>
+                <span className="text-[14px] font-extrabold tabular-nums">
+                  {formatMoney(subtotal, data.merchant.currency)}
                 </span>
               </button>
             </div>
@@ -733,109 +732,21 @@ function MiniAppMenuPage() {
 
       {/* Cart Review Bottom Sheet */}
       {cartOpen && (
-        <div
-          className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 backdrop-blur-[1px] sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setCartOpen(false)
-          }}
-        >
-          <div className="flex max-h-[90vh] w-full max-w-md flex-col rounded-t-2xl border border-[#222E35] bg-[#111B21] text-[#E9EDEF] sm:rounded-2xl">
-            <div className="flex items-center justify-between border-b border-[#222E35] px-4 py-3">
-              <h2 className="text-[16px] font-semibold">
-                {lang === 'en' ? 'My order' : 'Ma commande'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setCartOpen(false)}
-                className="rounded-full p-1 text-[#8696A0] hover:bg-[#1F2C34] hover:text-[#E9EDEF]"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 divide-y divide-[#222E35] overflow-y-auto px-4 py-2">
-              {cartLines.length === 0 ? (
-                <p className="py-8 text-center text-[13px] text-[#8696A0]">
-                  {lang === 'en' ? 'Your cart is empty.' : 'Votre panier est vide.'}
-                </p>
-              ) : (
-                cartLines.map((line) => {
-                  const prod = productByNum.get(line.productNumber)
-                  const name = prod ? localizedName(prod) : localizedName(line)
-                  const mods = formatItemModifiersText(line.selectedOptions, line.note, lang)
-                  return (
-                    <div key={line.key} className="flex items-start justify-between gap-3 py-3">
-                      <div className="min-w-0">
-                        <p className="text-[14px] font-semibold text-[#E9EDEF]">{name}</p>
-                        {mods && <p className="mt-0.5 text-[12px] text-[#8696A0]">{mods}</p>}
-                        <p className="mt-1 text-[13px] font-medium text-[#00A884] tabular-nums">
-                          {formatMoney(line.unitPrice * line.quantity, data.merchant.currency)}
-                        </p>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => updateCartLineQty(line.key, -1)}
-                          className="flex h-7 w-7 items-center justify-center rounded-full border border-[#3B4A54] bg-[#1F2C34] text-[#E9EDEF]"
-                        >
-                          <Minus className="h-3.5 w-3.5" />
-                        </button>
-                        <span className="w-5 text-center text-[13px] font-bold tabular-nums">
-                          {line.quantity}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => updateCartLineQty(line.key, 1)}
-                          className="flex h-7 w-7 items-center justify-center rounded-full border border-[#3B4A54] bg-[#1F2C34] text-[#E9EDEF]"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeCartLine(line.key)}
-                          className="ml-1 rounded p-1 text-[#8696A0] hover:text-[#F15C6D]"
-                          aria-label="Retirer"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  )
-                })
-              )}
-            </div>
-
-            {cartLines.length > 0 && (
-              <div className="space-y-3 border-t border-[#222E35] p-4">
-                <div className="flex items-center justify-between text-[15px] font-bold">
-                  <span>{lang === 'en' ? 'Subtotal' : 'Sous-total'}</span>
-                  <span className="tabular-nums">
-                    {formatMoney(subtotal, data.merchant.currency)}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  disabled={submitting || !data.merchant.isOpen}
-                  onClick={handleSubmitOrder}
-                  className="w-full rounded-full bg-[#00A884] py-3.5 text-[15px] font-bold text-[#0B141A] transition hover:bg-[#06CF9C] disabled:opacity-50"
-                >
-                  {submitting
-                    ? lang === 'en'
-                      ? 'Sending to WhatsApp...'
-                      : 'Envoi vers WhatsApp...'
-                    : data.session.authenticated && search.t
-                      ? lang === 'en'
-                        ? 'Save & continue in WhatsApp'
-                        : 'Enregistrer ma commande'
-                      : lang === 'en'
-                        ? 'Order via WhatsApp'
-                        : 'Commander sur WhatsApp'}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+        <CartDrawer
+          lines={cartLines}
+          productByNum={productByNum}
+          currency={data.merchant.currency}
+          lang={lang}
+          isOpen={data.merchant.isOpen}
+          authenticated={Boolean(data.session.authenticated && search.t)}
+          submitting={submitting}
+          subtotal={subtotal}
+          formatPrice={formatMoney}
+          onClose={() => setCartOpen(false)}
+          onUpdateQty={updateCartLineQty}
+          onRemoveLine={removeCartLine}
+          onSubmit={handleSubmitOrder}
+        />
       )}
     </div>
   )
