@@ -189,19 +189,31 @@ describe('R2 Media Storage & Proxy', () => {
     )
     expect(pngRes.status).toBe(200)
     expect(pngRes.headers.get('Content-Type')).toBe('image/png')
+
+    // Returns 404 when R2 object body is undefined
+    const undefinedBodyBucket: Pick<MediaBucketLike, 'get'> = {
+      get: async () => ({ body: undefined }),
+    }
+    const undefinedBodyRes = await serveMediaFromBucket(undefinedBodyBucket, validKey)
+    expect(undefinedBodyRes.status).toBe(404)
   })
 
   it('uploads tenant media under authenticated merchantId, ignoring spoofed fields and enforcing roles/limits', async () => {
     const putSpy = vi.fn(async () => ({}))
     const bucket: Pick<MediaBucketLike, 'put'> = { put: putSpy }
     const otherMerchantId = '99999999-9999-4999-8999-999999999999'
+    const WEBP_BYTES = new Uint8Array([
+      0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+    ])
+    const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0])
 
     // Spoofed merchantId & key in formData must be completely ignored
     const validForm = new FormData()
     validForm.set('kind', 'cover')
     validForm.set('merchantId', otherMerchantId)
     validForm.set('key', `merchants/${otherMerchantId}/cover/spoofed.webp`)
-    validForm.set('file', new Blob([new Uint8Array([10, 20, 30])], { type: 'image/webp' }), 'banner.webp')
+    validForm.set('file', new Blob([WEBP_BYTES], { type: 'image/webp' }), 'banner.webp')
 
     const okRes = await handleTenantMediaUpload({
       bucket,
@@ -223,7 +235,7 @@ describe('R2 Media Storage & Proxy', () => {
       url: `/api/media/${expectedKey}`,
       key: expectedKey,
       contentType: 'image/webp',
-      bytes: 3,
+      bytes: WEBP_BYTES.byteLength,
     })
     expect(putSpy).toHaveBeenCalledTimes(1)
     expect(putSpy).toHaveBeenCalledWith(
@@ -237,10 +249,10 @@ describe('R2 Media Storage & Proxy', () => {
       },
     )
 
-    // Manager cannot upload cover (403)
+    // Manager cannot upload cover even with bad/missing file (role check precedes file/MIME checks -> 403)
     const managerCoverForm = new FormData()
     managerCoverForm.set('kind', 'cover')
-    managerCoverForm.set('file', new Blob([new Uint8Array([1, 2])], { type: 'image/jpeg' }), 'c.jpg')
+    managerCoverForm.set('file', new Blob(['<svg/>'], { type: 'image/svg+xml' }), 'c.svg')
     const forbiddenRes = await handleTenantMediaUpload({
       bucket,
       merchantId: MERCHANT_UUID,
@@ -252,7 +264,7 @@ describe('R2 Media Storage & Proxy', () => {
     // Manager can upload products (200)
     const managerProductForm = new FormData()
     managerProductForm.set('kind', 'products')
-    managerProductForm.set('file', new Blob([new Uint8Array([1, 2])], { type: 'image/png' }), 'p.png')
+    managerProductForm.set('file', new Blob([PNG_BYTES], { type: 'image/png' }), 'p.png')
     const managerOkRes = await handleTenantMediaUpload({
       bucket,
       merchantId: MERCHANT_UUID,
@@ -261,6 +273,21 @@ describe('R2 Media Storage & Proxy', () => {
       objectId: OBJECT_UUID,
     })
     expect(managerOkRes.status).toBe(200)
+
+    // Rejects spoofed bytes masquerading as image/png (415)
+    const spoofedPngForm = new FormData()
+    spoofedPngForm.set('kind', 'products')
+    spoofedPngForm.set('file', new Blob(['<svg><script>alert(1)</script></svg>'], { type: 'image/png' }), 'fake.png')
+    expect(
+      (
+        await handleTenantMediaUpload({
+          bucket,
+          merchantId: MERCHANT_UUID,
+          effectiveRole: 'owner',
+          formData: spoofedPngForm,
+        })
+      ).status,
+    ).toBe(415)
 
     // Rejects bad MIME (415)
     const badMimeForm = new FormData()
@@ -310,10 +337,10 @@ describe('R2 Media Storage & Proxy', () => {
       ).status,
     ).toBe(400)
 
-    // Rejects missing bucket (503) on valid upload
+    // Rejects missing bucket (503) on valid JPEG upload
     const noBucketForm = new FormData()
     noBucketForm.set('kind', 'products')
-    noBucketForm.set('file', new Blob([new Uint8Array([7, 8])], { type: 'image/jpeg' }), 'ok.jpg')
+    noBucketForm.set('file', new Blob([JPEG_BYTES], { type: 'image/jpeg' }), 'ok.jpg')
     expect(
       (
         await handleTenantMediaUpload({

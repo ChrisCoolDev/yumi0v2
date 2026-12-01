@@ -7,6 +7,7 @@ export const MEDIA_KINDS = ['cover', 'logo', 'categories', 'products'] as const
 export type MediaKind = (typeof MEDIA_KINDS)[number]
 
 export const MAX_MEDIA_BYTES = 2 * 1024 * 1024
+export const MAX_MULTIPART_UPLOAD_BYTES = MAX_MEDIA_BYTES + 256 * 1024
 export const MEDIA_CACHE_CONTROL = 'public, max-age=31536000, immutable'
 
 export const ALLOWED_MEDIA_MIME_TYPES = {
@@ -16,10 +17,18 @@ export const ALLOWED_MEDIA_MIME_TYPES = {
 } as const
 
 export type AllowedMediaMimeType = keyof typeof ALLOWED_MEDIA_MIME_TYPES
+
+const MEDIA_EXT_TO_MIME: Record<string, AllowedMediaMimeType> = {
+  webp: 'image/webp',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+}
+
 export type EffectiveUploadRole = 'super_admin' | 'owner' | 'manager'
 
 export interface MediaBucketObject {
-  body: ReadableStream | ArrayBuffer | Uint8Array | string | null
+  body?: ReadableStream | ArrayBuffer | Uint8Array | string | null
   httpMetadata?: { contentType?: string }
   httpEtag?: string
 }
@@ -33,9 +42,11 @@ export interface MediaBucketLike {
   ): Promise<unknown>
 }
 
-const UUID_LOWER_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const MEDIA_KEY_REGEX =
-  /^merchants\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(cover|logo|categories|products)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(webp|jpg|jpeg|png)$/
+const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+const UUID_LOWER_REGEX = new RegExp(`^${UUID_PATTERN}$`)
+const MEDIA_KEY_REGEX = new RegExp(
+  `^merchants\\/${UUID_PATTERN}\\/(${MEDIA_KINDS.join('|')})\\/${UUID_PATTERN}\\.(${Object.keys(MEDIA_EXT_TO_MIME).join('|')})$`,
+)
 
 export function isMediaKind(value: string): value is MediaKind {
   return (MEDIA_KINDS as readonly string[]).includes(value)
@@ -50,6 +61,18 @@ export function canUploadMediaKind(effectiveRole: EffectiveUploadRole, kind: Med
     return effectiveRole === 'owner' || effectiveRole === 'super_admin'
   }
   return true
+}
+
+function validateMediaByteLength(
+  byteLength: number,
+): { ok: true } | { ok: false; status: 400 | 413; error: string } {
+  if (!Number.isFinite(byteLength) || byteLength <= 0) {
+    return { ok: false, status: 400, error: 'Fichier image vide' }
+  }
+  if (byteLength > MAX_MEDIA_BYTES) {
+    return { ok: false, status: 413, error: 'Image trop volumineuse (maximum 2 Mo)' }
+  }
+  return { ok: true }
 }
 
 export type ValidateMediaUploadResult =
@@ -83,12 +106,9 @@ export function validateMediaUpload(params: {
     }
   }
 
-  if (!Number.isFinite(params.byteLength) || params.byteLength <= 0) {
-    return { ok: false, status: 400, error: 'Fichier image vide' }
-  }
-
-  if (params.byteLength > MAX_MEDIA_BYTES) {
-    return { ok: false, status: 413, error: 'Image trop volumineuse (maximum 2 Mo)' }
+  const sizeCheck = validateMediaByteLength(params.byteLength)
+  if (!sizeCheck.ok) {
+    return sizeCheck
   }
 
   const mimeType = normalizedMime as AllowedMediaMimeType
@@ -98,6 +118,42 @@ export function validateMediaUpload(params: {
     mimeType,
     ext: ALLOWED_MEDIA_MIME_TYPES[mimeType],
   }
+}
+
+export function hasMatchingImageSignature(
+  bytes: Uint8Array,
+  mimeType: AllowedMediaMimeType,
+): boolean {
+  if (mimeType === 'image/png') {
+    return (
+      bytes.length >= 8 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a
+    )
+  }
+
+  if (mimeType === 'image/jpeg') {
+    return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+  }
+
+  // RIFF....WEBP
+  return (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  )
 }
 
 export function buildTenantMediaKey(params: {
@@ -122,11 +178,9 @@ export function buildTenantMediaKey(params: {
 }
 
 export function inferContentTypeFromKey(key: string): string {
-  const lower = key.toLowerCase()
-  if (lower.endsWith('.webp')) return 'image/webp'
-  if (lower.endsWith('.png')) return 'image/png'
-  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg'
-  return 'application/octet-stream'
+  const dotIdx = key.lastIndexOf('.')
+  const ext = dotIdx >= 0 ? key.slice(dotIdx + 1).toLowerCase() : ''
+  return MEDIA_EXT_TO_MIME[ext] ?? 'application/octet-stream'
 }
 
 export async function serveMediaFromBucket(
@@ -142,7 +196,7 @@ export async function serveMediaFromBucket(
   }
 
   const object = await bucket.get(rawKey)
-  if (!object || object.body === null) {
+  if (object?.body == null) {
     return Response.json({ error: 'Média introuvable' }, { status: 404 })
   }
 
@@ -171,8 +225,19 @@ export async function handleTenantMediaUpload(params: {
 }): Promise<Response> {
   const kindRaw = params.formData.get('kind')
   const kind = typeof kindRaw === 'string' ? kindRaw : ''
-  const file = params.formData.get('file')
 
+  if (!isMediaKind(kind)) {
+    return Response.json({ error: 'Type de média invalide' }, { status: 400 })
+  }
+
+  if (!canUploadMediaKind(params.effectiveRole, kind)) {
+    return Response.json(
+      { error: 'Seul le propriétaire peut modifier la bannière ou le logo.' },
+      { status: 403 },
+    )
+  }
+
+  const file = params.formData.get('file')
   if (!(file instanceof Blob)) {
     return Response.json({ error: 'Fichier image manquant' }, { status: 400 })
   }
@@ -186,23 +251,21 @@ export async function handleTenantMediaUpload(params: {
     return Response.json({ error: validation.error }, { status: validation.status })
   }
 
-  if (!canUploadMediaKind(params.effectiveRole, validation.kind)) {
-    return Response.json(
-      { error: 'Seul le propriétaire peut modifier la bannière ou le logo.' },
-      { status: 403 },
-    )
-  }
-
   if (!params.bucket) {
     return Response.json({ error: 'Stockage média non configuré' }, { status: 503 })
   }
 
   const buffer = await file.arrayBuffer()
-  if (buffer.byteLength <= 0) {
-    return Response.json({ error: 'Fichier image vide' }, { status: 400 })
+  const actualSizeCheck = validateMediaByteLength(buffer.byteLength)
+  if (!actualSizeCheck.ok) {
+    return Response.json({ error: actualSizeCheck.error }, { status: actualSizeCheck.status })
   }
-  if (buffer.byteLength > MAX_MEDIA_BYTES) {
-    return Response.json({ error: 'Image trop volumineuse (maximum 2 Mo)' }, { status: 413 })
+
+  if (!hasMatchingImageSignature(new Uint8Array(buffer), validation.mimeType)) {
+    return Response.json(
+      { error: "Contenu de l'image invalide ou corrompu" },
+      { status: 415 },
+    )
   }
 
   const { key, url } = buildTenantMediaKey({

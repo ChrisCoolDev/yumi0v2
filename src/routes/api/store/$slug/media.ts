@@ -1,6 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { env } from 'cloudflare:workers'
-import { handleTenantMediaUpload } from '@/lib/media-storage'
+import {
+  handleTenantMediaUpload,
+  MAX_MULTIPART_UPLOAD_BYTES,
+} from '@/lib/media-storage'
 import { requireMerchantAccess } from '@/server/auth-guards'
 
 export const Route = createFileRoute('/api/store/$slug/media')({
@@ -15,6 +18,15 @@ export const Route = createFileRoute('/api/store/$slug/media')({
             return err
           }
           throw err
+        }
+
+        const contentLengthHeader = request.headers.get('content-length')
+        const contentLength = contentLengthHeader ? Number(contentLengthHeader) : Number.NaN
+        if (Number.isFinite(contentLength) && contentLength > MAX_MULTIPART_UPLOAD_BYTES) {
+          return Response.json(
+            { error: 'Image trop volumineuse (maximum 2 Mo)' },
+            { status: 413 },
+          )
         }
 
         let formData: FormData
