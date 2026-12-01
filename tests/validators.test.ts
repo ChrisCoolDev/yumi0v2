@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   optionalMediaUrlSchema,
+  saveCategorySchema,
   saveDriverSchema,
   saveProductSchema,
   saveZoneSchema,
@@ -108,5 +109,27 @@ describe('domain validators', () => {
     expect(profile.logoImageUrl).toBe(validLogoUrl)
     expect(profile.addressText).toBe('Bonapriso, Rue Koloko')
     expect(profile.deliveryTimeText).toBe('Livraison en 30 min')
+  })
+
+  it('validates curated Category Visual icon keys and R2 imageUrl', () => {
+    const validCatUrl =
+      '/api/media/merchants/51f1637a-fcfd-42d0-aabf-02264539e275/categories/a1b2c3d4-e5f6-4789-abcd-0123456789ef.webp'
+
+    const parsed = saveCategorySchema.parse({
+      name: 'Grillades',
+      icon: 'grill',
+      imageUrl: validCatUrl,
+    })
+    expect(parsed.icon).toBe('grill')
+    expect(parsed.imageUrl).toBe(validCatUrl)
+
+    expect(saveCategorySchema.parse({ name: 'Plats', icon: '' }).icon).toBe('')
+
+    expect(() =>
+      saveCategorySchema.parse({ name: 'Bad', icon: 'spaceship' }),
+    ).toThrow()
+    expect(() =>
+      saveCategorySchema.parse({ name: 'Bad URL', imageUrl: 'javascript:alert(1)' }),
+    ).toThrow()
   })
 })
