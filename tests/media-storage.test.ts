@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  assertTenantOwnedMediaUrl,
   buildTenantMediaKey,
   canUploadMediaKind,
   handleTenantMediaUpload,
+  isTenantOwnedMediaUrl,
   isValidMediaKey,
   MAX_MEDIA_BYTES,
   MEDIA_CACHE_CONTROL,
@@ -351,5 +353,20 @@ describe('R2 Media Storage & Proxy', () => {
         })
       ).status,
     ).toBe(503)
+  })
+
+  it('enforces tenant ownership on R2 /api/media/ URLs while allowing HTTPS and blank values', () => {
+    const ownUrl = `/api/media/merchants/${MERCHANT_UUID}/products/${OBJECT_UUID}.webp`
+    const otherMerchantId = '99999999-9999-4999-8999-999999999999'
+    const crossTenantUrl = `/api/media/merchants/${otherMerchantId}/products/${OBJECT_UUID}.webp`
+
+    expect(isTenantOwnedMediaUrl('', MERCHANT_UUID)).toBe(true)
+    expect(isTenantOwnedMediaUrl(ownUrl, MERCHANT_UUID)).toBe(true)
+    expect(isTenantOwnedMediaUrl('https://cdn.example.com/img.webp', MERCHANT_UUID)).toBe(true)
+    expect(isTenantOwnedMediaUrl(crossTenantUrl, MERCHANT_UUID)).toBe(false)
+    expect(isTenantOwnedMediaUrl('/api/media/../bad.webp', MERCHANT_UUID)).toBe(false)
+
+    expect(() => assertTenantOwnedMediaUrl(ownUrl, MERCHANT_UUID)).not.toThrow()
+    expect(() => assertTenantOwnedMediaUrl(crossTenantUrl, MERCHANT_UUID)).toThrow()
   })
 })

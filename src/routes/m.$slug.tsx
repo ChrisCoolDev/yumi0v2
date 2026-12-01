@@ -1,7 +1,6 @@
 import * as React from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import {
-  ArrowLeft,
   CheckCircle2,
   Clock,
   ExternalLink,
@@ -13,18 +12,23 @@ import {
   X,
 } from 'lucide-react'
 import { useToast } from '@/components/ui'
-import { CartDrawer } from '@/components/storefront/CartDrawer'
+import { CartDrawer, type CartDrawerLine } from '@/components/storefront/CartDrawer'
 import { CategoryPopover } from '@/components/storefront/CategoryPopover'
 import { FeaturedCarousel } from '@/components/storefront/FeaturedCarousel'
 import { ProductCard } from '@/components/storefront/ProductCard'
 import { ProductDetailSheet } from '@/components/storefront/ProductDetailSheet'
 import { buildPublicWhatsAppOrderText } from '@/lib/miniapp-menu'
-import { canQuickAddProduct, getFeaturedProducts, resolveCategoryVisual } from '@/lib/storefront'
+import {
+  canQuickAddProduct,
+  formatStoreMoney,
+  getFeaturedProducts,
+  localizedLabel,
+  resolveCategoryVisual,
+} from '@/lib/storefront'
 import {
   computeItemSignature,
   resolveSelectedOptions,
   type ProductOptionGroup,
-  type SelectedOption,
 } from '@/lib/product-options'
 import { getPublicMenuFn, submitMiniAppCartFn } from '@/server/menu.functions'
 
@@ -43,22 +47,8 @@ type PublicMenuData = Awaited<ReturnType<typeof getPublicMenuFn>>
 type MenuCategory = PublicMenuData['categories'][number]
 type MenuProduct = PublicMenuData['products'][number]
 
-interface LocalCartLine {
-  key: string
-  productNumber: number
-  name: string
-  nameEn: string | null
-  basePrice: number
-  unitPrice: number
-  quantity: number
+interface LocalCartLine extends CartDrawerLine {
   optionIds: string[]
-  selectedOptions: SelectedOption[]
-  note: string
-}
-
-function formatMoney(amount: number, currency: string): string {
-  const safe = Number.isFinite(amount) ? Math.round(amount) : 0
-  return `${safe.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ${currency || 'FCFA'}`
 }
 
 function MiniAppMenuPage() {
@@ -90,7 +80,6 @@ function MiniAppMenuPage() {
         productNumber: prod.productNumber,
         name: prod.name,
         nameEn: prod.nameEn,
-        basePrice: prod.price,
         unitPrice: Math.max(0, prod.price + priceDeltaTotal),
         quantity: init.quantity,
         optionIds: selected.map((o) => o.choiceId),
@@ -150,9 +139,6 @@ function MiniAppMenuPage() {
     })
   }, [data.products, query])
 
-  const localizedName = (item: { name: string; nameEn: string | null }) =>
-    lang === 'en' && item.nameEn?.trim() ? item.nameEn.trim() : item.name
-
   const openProductDetail = (prod: MenuProduct) => {
     setActiveProduct(prod)
     setDetailQty(1)
@@ -205,7 +191,6 @@ function MiniAppMenuPage() {
           productNumber: activeProduct.productNumber,
           name: activeProduct.name,
           nameEn: activeProduct.nameEn,
-          basePrice: activeProduct.price,
           unitPrice,
           quantity: detailQty,
           optionIds,
@@ -215,7 +200,7 @@ function MiniAppMenuPage() {
       ]
     })
 
-    const addedName = localizedName(activeProduct)
+    const addedName = localizedLabel(activeProduct, lang)
     setActiveProduct(null)
     showToast(lang === 'en' ? `Added ${addedName}` : `${addedName} ajouté au panier`)
   }
@@ -265,7 +250,6 @@ function MiniAppMenuPage() {
           productNumber: prod.productNumber,
           name: prod.name,
           nameEn: prod.nameEn,
-          basePrice: prod.price,
           unitPrice: prod.price,
           quantity: 1,
           optionIds: [],
@@ -313,7 +297,7 @@ function MiniAppMenuPage() {
       merchantName: data.merchant.name,
       items: cartLines.map((l) => ({
         productNumber: l.productNumber,
-        name: localizedName(l),
+        name: localizedLabel(l, lang),
         quantity: l.quantity,
         optionLabels: l.selectedOptions.map((o) => o.choiceLabel),
         note: l.note,
@@ -346,8 +330,8 @@ function MiniAppMenuPage() {
           </h1>
           <p className="mt-2 text-[14px] leading-relaxed text-[#606060]">
             {lang === 'en'
-              ? `${submitResult.itemsCount} item(s) saved (${formatMoney(submitResult.subtotal, data.merchant.currency)}). Return to WhatsApp to choose delivery & payment.`
-              : `${submitResult.itemsCount} article(s) enregistré(s) (${formatMoney(submitResult.subtotal, data.merchant.currency)}). Retourne dans WhatsApp pour finaliser la livraison et le paiement.`}
+              ? `${submitResult.itemsCount} item(s) saved (${formatStoreMoney(submitResult.subtotal, data.merchant.currency)}). Return to WhatsApp to choose delivery & payment.`
+              : `${submitResult.itemsCount} article(s) enregistré(s) (${formatStoreMoney(submitResult.subtotal, data.merchant.currency)}). Retourne dans WhatsApp pour finaliser la livraison et le paiement.`}
           </p>
           <a
             href={submitResult.whatsappReturnUrl}
@@ -390,45 +374,27 @@ function MiniAppMenuPage() {
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-black/20" />
 
             {/* Top Floating Controls */}
-            <div className="absolute top-3 right-3 left-3 flex items-center justify-between gap-2">
-              <div>
-                {(activeCategory || query) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedCatId(null)
-                      setQuery('')
-                    }}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-[#191919] shadow-md backdrop-blur transition hover:bg-white"
-                    aria-label="Retour"
-                  >
-                    <ArrowLeft className="h-4 w-4" />
-                  </button>
+            <div className="absolute top-3 right-3 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setLang((l) => (l === 'fr' ? 'en' : 'fr'))}
+                className="rounded-full bg-white/95 px-3 py-1.5 text-[11px] font-bold text-[#191919] shadow-md backdrop-blur transition hover:bg-white"
+              >
+                {lang === 'fr' ? 'EN' : 'FR'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCartOpen(true)}
+                aria-label={lang === 'en' ? 'Open cart' : 'Ouvrir le panier'}
+                className="relative flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-[#191919] shadow-md backdrop-blur transition hover:bg-white"
+              >
+                <ShoppingCart className="h-4 w-4" />
+                {totalCount > 0 && (
+                  <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#EB1700] px-1 text-[10px] font-bold text-white shadow">
+                    {totalCount}
+                  </span>
                 )}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setLang((l) => (l === 'fr' ? 'en' : 'fr'))}
-                  className="rounded-full bg-white/95 px-3 py-1.5 text-[11px] font-bold text-[#191919] shadow-md backdrop-blur transition hover:bg-white"
-                >
-                  {lang === 'fr' ? 'EN' : 'FR'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCartOpen(true)}
-                  aria-label={lang === 'en' ? 'Open cart' : 'Ouvrir le panier'}
-                  className="relative flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-[#191919] shadow-md backdrop-blur transition hover:bg-white"
-                >
-                  <ShoppingCart className="h-4 w-4" />
-                  {totalCount > 0 && (
-                    <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#EB1700] px-1 text-[10px] font-bold text-white shadow">
-                      {totalCount}
-                    </span>
-                  )}
-                </button>
-              </div>
+              </button>
             </div>
           </div>
 
@@ -470,7 +436,7 @@ function MiniAppMenuPage() {
             </div>
 
             <h1 className="mt-2.5 text-[22px] leading-tight font-extrabold tracking-tight text-[#191919]">
-              {activeCategory ? localizedName(activeCategory) : data.merchant.name}
+              {data.merchant.name}
             </h1>
 
             {(data.merchant.addressText ||
@@ -542,7 +508,7 @@ function MiniAppMenuPage() {
             <section aria-label={lang === 'en' ? 'Categories' : 'Catégories'} className="pb-4">
               <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1">
                 {data.categories.map((cat) => {
-                  const title = localizedName(cat)
+                  const title = localizedLabel(cat, lang)
                   const visual = resolveCategoryVisual(cat)
                   const isActive = selectedCatId === cat.id
                   return (
@@ -590,7 +556,6 @@ function MiniAppMenuPage() {
                 lang={lang}
                 isOpen={data.merchant.isOpen}
                 getQuickAddQty={getQuickAddQty}
-                formatPrice={formatMoney}
                 onSelectProduct={(prod) => openProductDetail(prod)}
                 onQuickAdd={handleQuickAdd}
                 onQuickDecrement={handleQuickDecrement}
@@ -619,7 +584,6 @@ function MiniAppMenuPage() {
                         isOpen={data.merchant.isOpen}
                         quickAddQty={getQuickAddQty(prod.productNumber)}
                         totalInCartQty={getTotalProductQty(prod.productNumber)}
-                        formatPrice={formatMoney}
                         onOpenDetail={openProductDetail}
                         onQuickAdd={handleQuickAdd}
                         onQuickDecrement={handleQuickDecrement}
@@ -652,7 +616,6 @@ function MiniAppMenuPage() {
                       isOpen={data.merchant.isOpen}
                       quickAddQty={getQuickAddQty(prod.productNumber)}
                       totalInCartQty={getTotalProductQty(prod.productNumber)}
-                      formatPrice={formatMoney}
                       onOpenDetail={openProductDetail}
                       onQuickAdd={handleQuickAdd}
                       onQuickDecrement={handleQuickDecrement}
@@ -680,7 +643,7 @@ function MiniAppMenuPage() {
                   {lang === 'en' ? 'View cart' : 'Voir le panier'}
                 </span>
                 <span className="text-[14px] font-extrabold tabular-nums">
-                  {formatMoney(subtotal, data.merchant.currency)}
+                  {formatStoreMoney(subtotal, data.merchant.currency)}
                 </span>
               </button>
             </div>
@@ -689,7 +652,7 @@ function MiniAppMenuPage() {
       </div>
 
       {/* Category 2-column Popover */}
-      {activeCategory && !query.trim() && (
+      {activeCategory && !activeProduct && !query.trim() && (
         <CategoryPopover
           category={activeCategory}
           products={activeCategoryProducts}
@@ -698,7 +661,6 @@ function MiniAppMenuPage() {
           isOpen={data.merchant.isOpen}
           getQuickAddQty={getQuickAddQty}
           getTotalProductQty={getTotalProductQty}
-          formatPrice={formatMoney}
           onClose={() => setSelectedCatId(null)}
           onSelectProduct={(prod) => openProductDetail(prod)}
           onQuickAdd={handleQuickAdd}
@@ -718,7 +680,6 @@ function MiniAppMenuPage() {
           note={detailNote}
           error={detailError}
           unitPrice={computeDetailPricing(activeProduct).unitPrice}
-          formatPrice={formatMoney}
           onClose={() => setActiveProduct(null)}
           onQuantityChange={setDetailQty}
           onSelectOption={(groupId, choiceId) => {
@@ -741,7 +702,6 @@ function MiniAppMenuPage() {
           authenticated={Boolean(data.session.authenticated && search.t)}
           submitting={submitting}
           subtotal={subtotal}
-          formatPrice={formatMoney}
           onClose={() => setCartOpen(false)}
           onUpdateQty={updateCartLineQty}
           onRemoveLine={removeCartLine}

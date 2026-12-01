@@ -127,3 +127,15 @@ export function canQuickAddProduct<
   const groups = product.options ?? []
   return !groups.some((group) => group.required && group.choices.length > 0)
 }
+
+export function formatStoreMoney(amount: number, currency: string): string {
+  const safe = Number.isFinite(amount) ? Math.round(amount) : 0
+  return `${safe.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ${currency || 'FCFA'}`
+}
+
+export function localizedLabel(
+  item: { name: string; nameEn?: string | null },
+  lang: 'fr' | 'en',
+): string {
+  return lang === 'en' && item.nameEn?.trim() ? item.nameEn.trim() : item.name
+}

@@ -1,6 +1,6 @@
 import { Minus, Plus, Trash2, UtensilsCrossed, X } from 'lucide-react'
 import { formatItemModifiersText, type SelectedOption } from '@/lib/product-options'
-import { resolveProductImageSrc } from '@/lib/storefront'
+import { formatStoreMoney, localizedLabel, resolveProductImageSrc } from '@/lib/storefront'
 import type { CatalogProduct } from '@/server/bot/catalog'
 
 export interface CartDrawerLine {
@@ -23,7 +23,6 @@ interface CartDrawerProps {
   authenticated: boolean
   submitting: boolean
   subtotal: number
-  formatPrice: (amount: number, currency: string) => string
   onClose: () => void
   onUpdateQty: (key: string, delta: number) => void
   onRemoveLine: (key: string) => void
@@ -39,7 +38,6 @@ export function CartDrawer({
   authenticated,
   submitting,
   subtotal,
-  formatPrice,
   onClose,
   onUpdateQty,
   onRemoveLine,
@@ -80,11 +78,7 @@ export function CartDrawer({
           ) : (
             lines.map((line) => {
               const prod = productByNum.get(line.productNumber)
-              const rawName = prod ?? line
-              const name =
-                lang === 'en' && rawName.nameEn?.trim()
-                  ? rawName.nameEn.trim()
-                  : rawName.name
+              const name = localizedLabel(prod ?? line, lang)
               const mods = formatItemModifiersText(line.selectedOptions, line.note, lang)
               const imgSrc = prod ? resolveProductImageSrc(prod) : null
 
@@ -106,7 +100,7 @@ export function CartDrawer({
                       <p className="text-[14px] font-bold text-[#191919]">{name}</p>
                       {mods && <p className="mt-0.5 text-[12px] text-[#606060]">{mods}</p>}
                       <p className="mt-1 text-[13px] font-bold text-[#191919] tabular-nums">
-                        {formatPrice(line.unitPrice * line.quantity, currency)}
+                        {formatStoreMoney(line.unitPrice * line.quantity, currency)}
                       </p>
                     </div>
                   </div>
@@ -152,7 +146,7 @@ export function CartDrawer({
           <div className="space-y-3 border-t border-[#EBEBEB] bg-white p-4">
             <div className="flex items-center justify-between text-[16px] font-extrabold text-[#191919]">
               <span>{lang === 'en' ? 'Subtotal' : 'Sous-total'}</span>
-              <span className="tabular-nums">{formatPrice(subtotal, currency)}</span>
+              <span className="tabular-nums">{formatStoreMoney(subtotal, currency)}</span>
             </div>
             <button
               type="button"

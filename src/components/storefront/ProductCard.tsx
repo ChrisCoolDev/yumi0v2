@@ -1,5 +1,10 @@
 import { UtensilsCrossed } from 'lucide-react'
-import { getPromoPriceDisplay, resolveProductImageSrc } from '@/lib/storefront'
+import {
+  formatStoreMoney,
+  getPromoPriceDisplay,
+  localizedLabel,
+  resolveProductImageSrc,
+} from '@/lib/storefront'
 import type { CatalogProduct } from '@/server/bot/catalog'
 import { QuickAddControl } from './QuickAddControl'
 
@@ -10,7 +15,6 @@ interface ProductCardProps {
   isOpen: boolean
   quickAddQty: number
   totalInCartQty: number
-  formatPrice: (amount: number, currency: string) => string
   onOpenDetail: (product: CatalogProduct) => void
   onQuickAdd: (product: CatalogProduct) => void
   onQuickDecrement: (product: CatalogProduct) => void
@@ -23,12 +27,11 @@ export function ProductCard({
   isOpen,
   quickAddQty,
   totalInCartQty,
-  formatPrice,
   onOpenDetail,
   onQuickAdd,
   onQuickDecrement,
 }: ProductCardProps) {
-  const name = lang === 'en' && product.nameEn?.trim() ? product.nameEn.trim() : product.name
+  const name = localizedLabel(product, lang)
   const imgSrc = resolveProductImageSrc(product)
   const promo = getPromoPriceDisplay(product.price, product.originalPrice)
   const badge = product.promoBadge?.trim()
@@ -87,11 +90,11 @@ export function ProductCard({
         </h3>
         <div className="mt-1 flex flex-wrap items-baseline gap-1.5 tabular-nums">
           <span className="text-[14px] font-bold text-[#191919]">
-            {formatPrice(product.price, currency)}
+            {formatStoreMoney(product.price, currency)}
           </span>
           {promo.hasDiscount && promo.originalPrice !== null && (
             <span className="text-[12px] text-[#606060] line-through">
-              {formatPrice(promo.originalPrice, currency)}
+              {formatStoreMoney(promo.originalPrice, currency)}
             </span>
           )}
         </div>

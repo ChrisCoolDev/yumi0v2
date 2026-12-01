@@ -56,6 +56,30 @@ export function isValidMediaKey(key: string): boolean {
   return MEDIA_KEY_REGEX.test(key)
 }
 
+export function isTenantOwnedMediaUrl(url: string, merchantId: string): boolean {
+  const trimmed = url.trim()
+  if (!trimmed) return true
+  if (trimmed.startsWith('/api/media/')) {
+    const key = trimmed.slice('/api/media/'.length)
+    return isValidMediaKey(key) && key.startsWith(`merchants/${merchantId}/`)
+  }
+  try {
+    return new URL(trimmed).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+export function assertTenantOwnedMediaUrl(
+  url: string | null | undefined,
+  merchantId: string,
+): void {
+  if (!url) return
+  if (!isTenantOwnedMediaUrl(url, merchantId)) {
+    throw new Error('URL média non autorisée pour ce commerce.')
+  }
+}
+
 export function canUploadMediaKind(effectiveRole: EffectiveUploadRole, kind: MediaKind): boolean {
   if (kind === 'cover' || kind === 'logo') {
     return effectiveRole === 'owner' || effectiveRole === 'super_admin'

@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { createDb, schema } from '@/db'
 import { encryptSecret } from '@/lib/crypto'
 import { parseEnv } from '@/lib/env'
+import { assertTenantOwnedMediaUrl } from '@/lib/media-storage'
 import {
   saveCategorySchema,
   saveDriverSchema,
@@ -221,6 +222,9 @@ export const updateStoreProfileFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const { merchant } = await requireMerchantAccess(getRequestHeaders(), data.slug, ['owner'])
     const { db } = getEnvAndDb()
+
+    assertTenantOwnedMediaUrl(data.coverImageUrl, merchant.id)
+    assertTenantOwnedMediaUrl(data.logoImageUrl, merchant.id)
 
     const [updated] = await db
       .update(schema.merchants)
@@ -470,6 +474,8 @@ export const saveCategoryFn = createServerFn({ method: 'POST' })
     const { merchant } = await requireMerchantAccess(getRequestHeaders(), data.slug)
     const { db } = getEnvAndDb()
 
+    assertTenantOwnedMediaUrl(data.imageUrl, merchant.id)
+
     if (data.id) {
       const [updated] = await db
         .update(schema.productCategories)
@@ -537,6 +543,8 @@ export const saveProductFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const { merchant } = await requireMerchantAccess(getRequestHeaders(), data.slug)
     const { db } = getEnvAndDb()
+
+    assertTenantOwnedMediaUrl(data.imageUrl, merchant.id)
 
     const [cat] = await db
       .select({ id: schema.productCategories.id })

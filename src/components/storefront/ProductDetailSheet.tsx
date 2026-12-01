@@ -1,5 +1,10 @@
 import { Minus, Plus, UtensilsCrossed, X } from 'lucide-react'
-import { getPromoPriceDisplay, resolveProductImageSrc } from '@/lib/storefront'
+import {
+  formatStoreMoney,
+  getPromoPriceDisplay,
+  localizedLabel,
+  resolveProductImageSrc,
+} from '@/lib/storefront'
 import type { CatalogProduct } from '@/server/bot/catalog'
 
 interface ProductDetailSheetProps {
@@ -12,7 +17,6 @@ interface ProductDetailSheetProps {
   note: string
   error: string
   unitPrice: number
-  formatPrice: (amount: number, currency: string) => string
   onClose: () => void
   onQuantityChange: (nextQty: number) => void
   onSelectOption: (groupId: string, choiceId: string) => void
@@ -30,14 +34,13 @@ export function ProductDetailSheet({
   note,
   error,
   unitPrice,
-  formatPrice,
   onClose,
   onQuantityChange,
   onSelectOption,
   onNoteChange,
   onSubmit,
 }: ProductDetailSheetProps) {
-  const name = lang === 'en' && product.nameEn?.trim() ? product.nameEn.trim() : product.name
+  const name = localizedLabel(product, lang)
   const imgSrc = resolveProductImageSrc(product)
   const promo = getPromoPriceDisplay(product.price, product.originalPrice)
 
@@ -85,11 +88,11 @@ export function ProductDetailSheet({
             <h2 className="text-[20px] leading-tight font-extrabold text-[#191919]">{name}</h2>
             <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
               <span className="text-[17px] font-extrabold text-[#191919]">
-                {formatPrice(unitPrice, currency)}
+                {formatStoreMoney(unitPrice, currency)}
               </span>
               {promo.hasDiscount && promo.originalPrice !== null && (
                 <span className="text-[13px] text-[#606060] line-through">
-                  {formatPrice(promo.originalPrice, currency)}
+                  {formatStoreMoney(promo.originalPrice, currency)}
                 </span>
               )}
             </div>
@@ -140,7 +143,7 @@ export function ProductDetailSheet({
                       </div>
                       {choice.priceDelta > 0 && (
                         <span className="text-[13px] font-semibold text-[#606060] tabular-nums">
-                          +{formatPrice(choice.priceDelta, currency)}
+                          +{formatStoreMoney(choice.priceDelta, currency)}
                         </span>
                       )}
                     </label>
@@ -207,7 +210,7 @@ export function ProductDetailSheet({
             className="flex-1 rounded-full bg-[#EB1700] px-5 py-3.5 text-[15px] font-bold text-white shadow-sm transition hover:bg-[#D41400] disabled:opacity-45"
           >
             {lang === 'en' ? 'Add to cart' : 'Ajouter'} ·{' '}
-            {formatPrice(unitPrice * quantity, currency)}
+            {formatStoreMoney(unitPrice * quantity, currency)}
           </button>
         </div>
       </div>

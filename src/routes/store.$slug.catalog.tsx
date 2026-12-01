@@ -132,29 +132,36 @@ function StoreCatalogPage() {
     setCatModalOpen(true)
   }
 
-  const handleCategoryImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    setCatCompressing(true)
+  const uploadCatalogDualImage = async (
+    file: File,
+    kind: 'categories' | 'products',
+    setBusy: (busy: boolean) => void,
+    onDone: (res: { url: string; base64: string }) => void,
+  ) => {
+    setBusy(true)
     try {
       const [r2Result, thumbResult] = await Promise.all([
-        uploadCompressedMediaToR2(slug, file, 'categories'),
+        uploadCompressedMediaToR2(slug, file, kind),
         compressImageFileToBase64(file),
       ])
-      setCatForm((p) => ({
-        ...p,
-        imageUrl: r2Result.url,
-        imageThumbBase64: thumbResult.base64,
-      }))
+      onDone({ url: r2Result.url, base64: thumbResult.base64 })
       showToast(
-        `Photo categorie R2 (${Math.ceil(r2Result.bytes / 1024)} Ko) + miniature Flow (${Math.ceil(thumbResult.bytes / 1024)} Ko) pretes.`,
+        `Photo HD R2 (${Math.ceil(r2Result.bytes / 1024)} Ko) + miniature Flow (${Math.ceil(thumbResult.bytes / 1024)} Ko) pretes.`,
       )
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Erreur compression/envoi image.', 'error')
     } finally {
-      setCatCompressing(false)
+      setBusy(false)
     }
+  }
+
+  const handleCategoryImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    await uploadCatalogDualImage(file, 'categories', setCatCompressing, ({ url, base64 }) =>
+      setCatForm((p) => ({ ...p, imageUrl: url, imageThumbBase64: base64 })),
+    )
   }
 
   const handleSaveCategory = async (e: React.FormEvent) => {
@@ -224,25 +231,9 @@ function StoreCatalogPage() {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    setProdCompressing(true)
-    try {
-      const [r2Result, thumbResult] = await Promise.all([
-        uploadCompressedMediaToR2(slug, file, 'products'),
-        compressImageFileToBase64(file),
-      ])
-      setProdForm((p) => ({
-        ...p,
-        imageUrl: r2Result.url,
-        imageThumbBase64: thumbResult.base64,
-      }))
-      showToast(
-        `Photo HD R2 (${Math.ceil(r2Result.bytes / 1024)} Ko) + miniature Flow (${Math.ceil(thumbResult.bytes / 1024)} Ko) pretes.`,
-      )
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Erreur compression/envoi image.', 'error')
-    } finally {
-      setProdCompressing(false)
-    }
+    await uploadCatalogDualImage(file, 'products', setProdCompressing, ({ url, base64 }) =>
+      setProdForm((p) => ({ ...p, imageUrl: url, imageThumbBase64: base64 })),
+    )
   }
 
   const makeOptionId = () => `opt_${Math.random().toString(36).slice(2, 10)}`

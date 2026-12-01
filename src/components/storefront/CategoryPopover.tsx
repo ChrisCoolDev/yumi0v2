@@ -1,4 +1,5 @@
 import { X } from 'lucide-react'
+import { localizedLabel } from '@/lib/storefront'
 import type { CatalogCategory, CatalogProduct } from '@/server/bot/catalog'
 import { ProductCard } from './ProductCard'
 
@@ -10,7 +11,6 @@ interface CategoryPopoverProps {
   isOpen: boolean
   getQuickAddQty: (productNumber: number) => number
   getTotalProductQty: (productNumber: number) => number
-  formatPrice: (amount: number, currency: string) => string
   onClose: () => void
   onSelectProduct: (product: CatalogProduct) => void
   onQuickAdd: (product: CatalogProduct) => void
@@ -25,13 +25,12 @@ export function CategoryPopover({
   isOpen,
   getQuickAddQty,
   getTotalProductQty,
-  formatPrice,
   onClose,
   onSelectProduct,
   onQuickAdd,
   onQuickDecrement,
 }: CategoryPopoverProps) {
-  const catTitle = lang === 'en' && category.nameEn?.trim() ? category.nameEn.trim() : category.name
+  const catTitle = localizedLabel(category, lang)
 
   return (
     <div
@@ -84,7 +83,6 @@ export function CategoryPopover({
                   isOpen={isOpen}
                   quickAddQty={getQuickAddQty(prod.productNumber)}
                   totalInCartQty={getTotalProductQty(prod.productNumber)}
-                  formatPrice={formatPrice}
                   onOpenDetail={onSelectProduct}
                   onQuickAdd={onQuickAdd}
                   onQuickDecrement={onQuickDecrement}
