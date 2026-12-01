@@ -3,6 +3,7 @@ import {
   buildPublicWhatsAppOrderText,
   submitMiniAppCartSchema,
 } from '@/lib/miniapp-menu'
+import { computeAuthoritativeUnitPrice } from '@/lib/product-options'
 import { resolveMenuDeliveryStrategy } from '@/server/bot/client-fsm'
 
 describe('Lot 3b Mini-App Menu & WhatsApp cta_url strategy', () => {
@@ -120,5 +121,50 @@ describe('Lot 3b Mini-App Menu & WhatsApp cta_url strategy', () => {
     })
     expect(en).toContain('Hello Friends Food')
     expect(en).toContain('- 1x #3 Classic Burger')
+  })
+
+  it('bills strictly from authoritative product price + option deltas, ignoring originalPrice or client pricing fields', () => {
+    const dbProduct = {
+      price: 3500,
+      originalPrice: 5000,
+      promoBadge: '-30%',
+      options: [
+        {
+          id: 'grp_acc',
+          title: 'Accompagnement',
+          required: true,
+          choices: [
+            { id: 'opt_plantains', label: 'Plantains frits', priceDelta: 500 },
+            { id: 'opt_riz', label: 'Riz blanc', priceDelta: 0 },
+          ],
+        },
+      ],
+    }
+
+    const billed = computeAuthoritativeUnitPrice(dbProduct, ['opt_plantains'])
+    expect(billed.unitPrice).toBe(4000)
+    expect(billed.priceDeltaTotal).toBe(500)
+
+    // Client payload cannot smuggle custom price or originalPrice into cart schema
+    const parsed = submitMiniAppCartSchema.parse({
+      slug: 'friends-food',
+      token: 'v1.merchant.phone.fr.1900000000.sig',
+      items: [
+        {
+          productNumber: 1,
+          quantity: 2,
+          optionIds: ['opt_plantains'],
+          unitPrice: 1,
+          price: 1,
+          originalPrice: 99999,
+        },
+      ],
+    })
+    expect(parsed.items[0]).toEqual({
+      productNumber: 1,
+      quantity: 2,
+      optionIds: ['opt_plantains'],
+      note: '',
+    })
   })
 })

@@ -17,8 +17,9 @@ import {
 } from 'lucide-react'
 import { useToast } from '@/components/ui'
 import { CategoryPopover } from '@/components/storefront/CategoryPopover'
+import { FeaturedCarousel } from '@/components/storefront/FeaturedCarousel'
 import { buildPublicWhatsAppOrderText } from '@/lib/miniapp-menu'
-import { resolveCategoryVisual } from '@/lib/storefront'
+import { getFeaturedProducts, resolveCategoryVisual } from '@/lib/storefront'
 import {
   computeItemSignature,
   formatItemModifiersText,
@@ -134,6 +135,11 @@ function MiniAppMenuPage() {
   const activeCategoryProducts = React.useMemo(
     () => (selectedCatId ? data.products.filter((p) => p.categoryId === selectedCatId) : []),
     [data.products, selectedCatId],
+  )
+
+  const featuredProducts = React.useMemo(
+    () => getFeaturedProducts(data.products),
+    [data.products],
   )
 
   const filteredProducts = React.useMemo(() => {
@@ -547,6 +553,17 @@ function MiniAppMenuPage() {
 
           {!query.trim() ? (
             <div className="space-y-2.5">
+              {/* Conditional Featured / Promos Carousel */}
+              <FeaturedCarousel
+                products={featuredProducts}
+                currency={data.merchant.currency}
+                lang={lang}
+                isOpen={data.merchant.isOpen}
+                formatPrice={formatMoney}
+                onSelectProduct={(prod) => openProductDetail(prod)}
+                onAddProduct={(prod) => openProductDetail(prod)}
+              />
+
               {/* Categories / quick browse placeholder until Menu complet in Ticket 05 */}
               {data.categories.length === 0 && (
                 <div className="rounded-xl border border-[#EBEBEB] bg-[#F7F7F7] p-8 text-center text-[13px] text-[#606060]">

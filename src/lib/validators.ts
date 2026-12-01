@@ -227,6 +227,13 @@ export const saveProductSchema = z.object({
   nameEn: z.string().trim().max(120).optional().default(''),
   description: z.string().trim().max(500).optional().default(''),
   price: z.coerce.number().int().min(0, 'Le prix doit etre positif ou nul.'),
+  originalPrice: z.preprocess(
+    (v) => (v === '' || v === null || v === undefined ? null : v),
+    z.coerce.number().int().min(0, 'Le prix barre doit etre positif ou nul.').nullable(),
+  ),
+  isFeatured: z.boolean().optional().default(false),
+  promoBadge: z.string().trim().max(24, 'Badge promo limite a 24 caracteres.').optional().default(''),
+  imageUrl: optionalMediaUrlSchema,
   imageThumbBase64: optionalThumbBase64Schema,
   options: z.array(productOptionGroupSchema).max(10).optional().default([]),
   isActive: z.boolean().optional().default(true),

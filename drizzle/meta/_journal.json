@@ -36,6 +36,13 @@
       "when": 1796151977230,
       "tag": "0004_burly_karnak",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796152200832,
+      "tag": "0005_colorful_odin",
+      "breakpoints": true
     }
   ]
 }

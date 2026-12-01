@@ -1,4 +1,5 @@
 import { Plus, UtensilsCrossed, X } from 'lucide-react'
+import { resolveProductImageSrc } from '@/lib/storefront'
 import type { CatalogCategory, CatalogProduct } from '@/server/bot/catalog'
 
 interface CategoryPopoverProps {
@@ -71,9 +72,7 @@ export function CategoryPopover({
               {products.map((prod) => {
                 const name =
                   lang === 'en' && prod.nameEn?.trim() ? prod.nameEn.trim() : prod.name
-                const thumbSrc = prod.imageThumbBase64?.trim()
-                  ? `data:image/jpeg;base64,${prod.imageThumbBase64.trim()}`
-                  : null
+                const thumbSrc = resolveProductImageSrc(prod)
 
                 return (
                   <div

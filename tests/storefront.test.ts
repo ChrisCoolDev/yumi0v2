@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   CATEGORY_ICON_KEYS,
   CATEGORY_VISUAL_REGISTRY,
+  getFeaturedProducts,
+  getPromoPriceDisplay,
   resolveCategoryVisual,
+  resolveProductImageSrc,
 } from '@/lib/storefront'
 
 const VALID_R2_CAT_URL =
@@ -61,6 +64,48 @@ describe('Storefront Domain Helpers', () => {
       kind: 'icon',
       iconKey: 'dish',
       emoji: CATEGORY_VISUAL_REGISTRY.dish.emoji,
+    })
+  })
+
+  it('filters featured products, resolves HD product images, and formats promo discounts', () => {
+    const items = [
+      { id: '1', name: 'Normal', isFeatured: false },
+      { id: '2', name: 'Promo', isFeatured: true },
+      { id: '3', name: 'Classic', isFeatured: false },
+      { id: '4', name: 'Best', isFeatured: true },
+    ]
+    expect(getFeaturedProducts(items).map((p) => p.id)).toEqual(['2', '4'])
+
+    const r2ProductImg =
+      '/api/media/merchants/51f1637a-fcfd-42d0-aabf-02264539e275/products/a1b2c3d4-e5f6-4789-abcd-0123456789ef.webp'
+    expect(
+      resolveProductImageSrc({ imageUrl: r2ProductImg, imageThumbBase64: 'AAA' }),
+    ).toBe(r2ProductImg)
+    expect(resolveProductImageSrc({ imageUrl: null, imageThumbBase64: 'AAA' })).toBe(
+      'data:image/jpeg;base64,AAA',
+    )
+    expect(resolveProductImageSrc({ imageUrl: '', imageThumbBase64: '' })).toBeNull()
+
+    // Shows discount ONLY when originalPrice strictly exceeds current selling price
+    expect(getPromoPriceDisplay(3500, 4500)).toEqual({
+      hasDiscount: true,
+      originalPrice: 4500,
+      discountPercent: 22,
+    })
+    expect(getPromoPriceDisplay(3500, 3500)).toEqual({
+      hasDiscount: false,
+      originalPrice: null,
+      discountPercent: null,
+    })
+    expect(getPromoPriceDisplay(3500, 3000)).toEqual({
+      hasDiscount: false,
+      originalPrice: null,
+      discountPercent: null,
+    })
+    expect(getPromoPriceDisplay(3500, null)).toEqual({
+      hasDiscount: false,
+      originalPrice: null,
+      discountPercent: null,
     })
   })
 })

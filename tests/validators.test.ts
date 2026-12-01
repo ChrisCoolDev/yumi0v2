@@ -132,4 +132,51 @@ describe('domain validators', () => {
       saveCategorySchema.parse({ name: 'Bad URL', imageUrl: 'javascript:alert(1)' }),
     ).toThrow()
   })
+
+  it('validates product HD imageUrl, isFeatured, promoBadge, and nullable originalPrice', () => {
+    const validProdUrl =
+      '/api/media/merchants/51f1637a-fcfd-42d0-aabf-02264539e275/products/a1b2c3d4-e5f6-4789-abcd-0123456789ef.webp'
+
+    const parsed = saveProductSchema.parse({
+      categoryId: '550e8400-e29b-41d4-a716-446655440000',
+      name: 'Poulet DG Promo',
+      price: 3500,
+      imageUrl: validProdUrl,
+      isFeatured: true,
+      promoBadge: '-20%',
+      originalPrice: '4500',
+    })
+    expect(parsed.imageUrl).toBe(validProdUrl)
+    expect(parsed.isFeatured).toBe(true)
+    expect(parsed.promoBadge).toBe('-20%')
+    expect(parsed.originalPrice).toBe(4500)
+
+    const cleared = saveProductSchema.parse({
+      categoryId: '550e8400-e29b-41d4-a716-446655440000',
+      name: 'Simple',
+      price: 2000,
+      originalPrice: '',
+    })
+    expect(cleared.isFeatured).toBe(false)
+    expect(cleared.promoBadge).toBe('')
+    expect(cleared.originalPrice).toBeNull()
+
+    expect(() =>
+      saveProductSchema.parse({
+        categoryId: '550e8400-e29b-41d4-a716-446655440000',
+        name: 'TooLongBadge',
+        price: 2000,
+        promoBadge: 'A'.repeat(25),
+      }),
+    ).toThrow()
+
+    expect(() =>
+      saveProductSchema.parse({
+        categoryId: '550e8400-e29b-41d4-a716-446655440000',
+        name: 'NegOriginal',
+        price: 2000,
+        originalPrice: -10,
+      }),
+    ).toThrow()
+  })
 })

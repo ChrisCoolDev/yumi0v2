@@ -1,9 +1,9 @@
 import { and, asc, desc, eq, ne, sql } from 'drizzle-orm'
 import { schema, type Database } from '@/db'
 import {
+  computeAuthoritativeUnitPrice,
   computeItemSignature,
   formatItemModifiersText,
-  resolveSelectedOptions,
   type SelectedOption,
 } from '@/lib/product-options'
 import type { ResolvedWhatsAppTenant } from '../whatsapp-tenant'
@@ -120,18 +120,14 @@ export async function addCartItem(
   const cartId = await getOrCreateCart(db, merchantId, customerPhone)
   const addQty = clampQuantity(requestedQuantity)
 
-  // Always recompute option deltas from the authoritative product definition in DB
+  // Always recompute price & option deltas from the authoritative product definition in DB
   const requestedTokens = [
     ...(extra?.optionLabels ?? []),
     ...(extra?.selectedOptions?.map((o) => o.choiceId) ?? []),
   ]
-  const { selected, priceDeltaTotal } = resolveSelectedOptions(
-    product.options ?? [],
-    requestedTokens,
-  )
+  const { selected, unitPrice } = computeAuthoritativeUnitPrice(product, requestedTokens)
   const cleanNote = extra?.note?.trim().slice(0, 160) || null
   const itemSignature = computeItemSignature(selected, cleanNote)
-  const unitPrice = Math.max(0, product.price + priceDeltaTotal)
 
   const [existing] = await db
     .select({

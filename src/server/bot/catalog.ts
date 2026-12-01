@@ -21,6 +21,10 @@ export interface CatalogProduct {
   nameEn: string | null
   description: string | null
   price: number
+  originalPrice?: number | null
+  isFeatured?: boolean
+  promoBadge?: string | null
+  imageUrl?: string | null
   imageThumbBase64?: string | null
   options?: ProductOptionGroup[]
   sortOrder: number
@@ -58,6 +62,10 @@ export async function loadMerchantCatalog(
         nameEn: schema.products.nameEn,
         description: schema.products.description,
         price: schema.products.price,
+        originalPrice: schema.products.originalPrice,
+        isFeatured: schema.products.isFeatured,
+        promoBadge: schema.products.promoBadge,
+        imageUrl: schema.products.imageUrl,
         imageThumbBase64: schema.products.imageThumbBase64,
         options: schema.products.options,
         sortOrder: schema.products.sortOrder,
@@ -84,6 +92,10 @@ export async function findActiveProductByNumber(
       nameEn: schema.products.nameEn,
       description: schema.products.description,
       price: schema.products.price,
+      originalPrice: schema.products.originalPrice,
+      isFeatured: schema.products.isFeatured,
+      promoBadge: schema.products.promoBadge,
+      imageUrl: schema.products.imageUrl,
       imageThumbBase64: schema.products.imageThumbBase64,
       options: schema.products.options,
       sortOrder: schema.products.sortOrder,

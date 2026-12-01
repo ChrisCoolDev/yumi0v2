@@ -80,3 +80,43 @@ export function resolveCategoryVisual(cat: {
     emoji: CATEGORY_VISUAL_REGISTRY.dish.emoji,
   }
 }
+
+export function getFeaturedProducts<T extends { isFeatured?: boolean | null }>(products: T[]): T[] {
+  return products.filter((p) => Boolean(p.isFeatured))
+}
+
+export function resolveProductImageSrc(prod: {
+  imageUrl?: string | null
+  imageThumbBase64?: string | null
+}): string | null {
+  const hd = prod.imageUrl?.trim()
+  if (hd) return hd
+  const thumb = prod.imageThumbBase64?.trim()
+  if (thumb) return `data:image/jpeg;base64,${thumb}`
+  return null
+}
+
+export function getPromoPriceDisplay(
+  price: number,
+  originalPrice?: number | null,
+): {
+  hasDiscount: boolean
+  originalPrice: number | null
+  discountPercent: number | null
+} {
+  if (
+    typeof originalPrice !== 'number' ||
+    !Number.isFinite(originalPrice) ||
+    originalPrice <= price ||
+    originalPrice <= 0
+  ) {
+    return { hasDiscount: false, originalPrice: null, discountPercent: null }
+  }
+
+  const discountPercent = Math.max(1, Math.round(((originalPrice - price) / originalPrice) * 100))
+  return {
+    hasDiscount: true,
+    originalPrice,
+    discountPercent,
+  }
+}

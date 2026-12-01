@@ -143,6 +143,25 @@ export function resolveSelectedOptions(
 }
 
 /**
+ * Authoritative billing helper: derives unitPrice strictly from `product.price`
+ * plus DB option deltas (never from promo display fields such as `originalPrice`).
+ */
+export function computeAuthoritativeUnitPrice(
+  product: { price: number; options?: ProductOptionGroup[] },
+  requestedOptions?: string[],
+): { unitPrice: number; selected: SelectedOption[]; priceDeltaTotal: number } {
+  const { selected, priceDeltaTotal } = resolveSelectedOptions(
+    product.options ?? [],
+    requestedOptions,
+  )
+  return {
+    unitPrice: Math.max(0, product.price + priceDeltaTotal),
+    selected,
+    priceDeltaTotal,
+  }
+}
+
+/**
  * Computes a canonical signature for a cart line from selected options + kitchen note
  * so items with different options or notes stay distinct in `cart_items`.
  */

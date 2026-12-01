@@ -78,6 +78,10 @@ function StoreCatalogPage() {
     nameEn: '',
     description: '',
     price: 0,
+    originalPrice: '' as string | number,
+    isFeatured: false,
+    promoBadge: '',
+    imageUrl: '',
     imageThumbBase64: '',
     options: [] as ProductOptionGroup[],
     isActive: true,
@@ -180,6 +184,10 @@ function StoreCatalogPage() {
         nameEn: prod.nameEn,
         description: prod.description,
         price: prod.price,
+        originalPrice: prod.originalPrice !== null ? String(prod.originalPrice) : '',
+        isFeatured: Boolean(prod.isFeatured),
+        promoBadge: prod.promoBadge ?? '',
+        imageUrl: prod.imageUrl ?? '',
         imageThumbBase64: prod.imageThumbBase64 ?? '',
         options: Array.isArray(prod.options)
           ? prod.options.map((g) => ({
@@ -199,6 +207,10 @@ function StoreCatalogPage() {
         nameEn: '',
         description: '',
         price: 0,
+        originalPrice: '',
+        isFeatured: false,
+        promoBadge: '',
+        imageUrl: '',
         imageThumbBase64: '',
         options: [],
         isActive: true,
@@ -214,11 +226,20 @@ function StoreCatalogPage() {
     if (!file) return
     setProdCompressing(true)
     try {
-      const { base64, bytes } = await compressImageFileToBase64(file)
-      setProdForm((p) => ({ ...p, imageThumbBase64: base64 }))
-      showToast(`Miniature compressee (${Math.ceil(bytes / 1024)} Ko).`)
+      const [r2Result, thumbResult] = await Promise.all([
+        uploadCompressedMediaToR2(slug, file, 'products'),
+        compressImageFileToBase64(file),
+      ])
+      setProdForm((p) => ({
+        ...p,
+        imageUrl: r2Result.url,
+        imageThumbBase64: thumbResult.base64,
+      }))
+      showToast(
+        `Photo HD R2 (${Math.ceil(r2Result.bytes / 1024)} Ko) + miniature Flow (${Math.ceil(thumbResult.bytes / 1024)} Ko) pretes.`,
+      )
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Erreur compression image.', 'error')
+      showToast(err instanceof Error ? err.message : 'Erreur compression/envoi image.', 'error')
     } finally {
       setProdCompressing(false)
     }
@@ -309,6 +330,13 @@ function StoreCatalogPage() {
           nameEn: prodForm.nameEn,
           description: prodForm.description,
           price: Number(prodForm.price),
+          originalPrice:
+            String(prodForm.originalPrice).trim() !== ''
+              ? Number(prodForm.originalPrice)
+              : null,
+          isFeatured: prodForm.isFeatured,
+          promoBadge: prodForm.promoBadge,
+          imageUrl: prodForm.imageUrl,
           imageThumbBase64: prodForm.imageThumbBase64,
           options: prodForm.options,
           isActive: prodForm.isActive,
@@ -356,9 +384,9 @@ function StoreCatalogPage() {
       header: 'Produit',
       render: (row) => (
         <div className="flex items-center gap-3">
-          {row.imageThumbBase64 ? (
+          {row.imageUrl || row.imageThumbBase64 ? (
             <img
-              src={`data:image/jpeg;base64,${row.imageThumbBase64}`}
+              src={row.imageUrl || `data:image/jpeg;base64,${row.imageThumbBase64}`}
               alt={row.name}
               className="h-9 w-9 shrink-0 rounded-[6px] border border-[#E5E7EB] object-cover"
             />
@@ -368,8 +396,10 @@ function StoreCatalogPage() {
             </div>
           )}
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-medium text-[#1A1F36]">{row.name}</span>
+              {row.isFeatured && <Badge variant="warning">Vedette</Badge>}
+              {row.promoBadge && <Badge variant="neutral">{row.promoBadge}</Badge>}
               {(row.options?.length ?? 0) > 0 && (
                 <Badge variant="neutral">{row.options.length} option(s)</Badge>
               )}
@@ -735,12 +765,15 @@ function StoreCatalogPage() {
 
           <div className="space-y-2 rounded-[6px] border border-[#E5E7EB] bg-[#F7F9FC] p-3">
             <span className="block text-[12px] font-medium text-[#1A1F36]">
-              Photo produit (miniature auto-compressee &lt; 25 Ko)
+              Photo produit (HD R2 + miniature auto-compressee &lt; 25 Ko)
             </span>
             <div className="flex items-center gap-3">
-              {prodForm.imageThumbBase64 ? (
+              {prodForm.imageUrl || prodForm.imageThumbBase64 ? (
                 <img
-                  src={`data:image/jpeg;base64,${prodForm.imageThumbBase64}`}
+                  src={
+                    prodForm.imageUrl ||
+                    `data:image/jpeg;base64,${prodForm.imageThumbBase64}`
+                  }
                   alt="Apercu produit"
                   className="h-14 w-14 rounded-[6px] border border-[#E5E7EB] object-cover"
                 />
@@ -752,7 +785,7 @@ function StoreCatalogPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-[6px] border border-[#E5E7EB] bg-white px-3 py-1.5 text-[12px] font-medium text-[#1A1F36] hover:bg-[#F7F9FC]">
                   <Upload className="h-3.5 w-3.5" />
-                  {prodCompressing ? 'Compression...' : 'Importer une photo'}
+                  {prodCompressing ? 'Envoi...' : 'Importer une photo'}
                   <input
                     type="file"
                     accept="image/*"
@@ -761,22 +794,70 @@ function StoreCatalogPage() {
                     disabled={prodCompressing}
                   />
                 </label>
-                {prodForm.imageThumbBase64 && (
+                {(prodForm.imageUrl || prodForm.imageThumbBase64) && (
                   <>
                     <span className="text-[11px] text-[#697386]">
-                      ~{Math.ceil((prodForm.imageThumbBase64.length * 3) / 4 / 1024)} Ko
+                      {prodForm.imageUrl ? 'HD R2 + ' : ''}
+                      ~{Math.ceil((prodForm.imageThumbBase64.length * 3) / 4 / 1024)} Ko Flow
                     </span>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={() => setProdForm((p) => ({ ...p, imageThumbBase64: '' }))}
+                      onClick={() =>
+                        setProdForm((p) => ({ ...p, imageUrl: '', imageThumbBase64: '' }))
+                      }
                     >
                       Retirer
                     </Button>
                   </>
                 )}
               </div>
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-[6px] border border-[#E5E7EB] bg-[#F7F9FC] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[13px] font-semibold text-[#1A1F36]">
+                Mise en avant &amp; Promo (vitrine /m/{slug})
+              </p>
+              <label className="flex items-center gap-1.5 text-[12px] font-medium text-[#1A1F36]">
+                <input
+                  type="checkbox"
+                  checked={prodForm.isFeatured}
+                  onChange={(e) => setProdForm((p) => ({ ...p, isFeatured: e.target.checked }))}
+                />
+                Mettre en avant (Carrousel)
+              </label>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField label="Badge promo (optionnel, max 24 car.)" htmlFor="p-badge">
+                <Input
+                  id="p-badge"
+                  maxLength={24}
+                  placeholder="Ex: -20%, Populaire"
+                  value={prodForm.promoBadge}
+                  onChange={(e) => setProdForm((p) => ({ ...p, promoBadge: e.target.value }))}
+                  className="bg-white"
+                />
+              </FormField>
+              <FormField
+                label="Prix barre indicatif (optionnel)"
+                htmlFor="p-orig-price"
+              >
+                <Input
+                  id="p-orig-price"
+                  type="number"
+                  min={0}
+                  placeholder="Ex: 4500"
+                  value={prodForm.originalPrice}
+                  onChange={(e) => setProdForm((p) => ({ ...p, originalPrice: e.target.value }))}
+                  className="bg-white"
+                />
+                <p className="mt-1 text-[11px] text-[#697386]">
+                  Affichage uniquement : seul le Prix de vente ci-dessus est facture.
+                </p>
+              </FormField>
             </div>
           </div>
 
