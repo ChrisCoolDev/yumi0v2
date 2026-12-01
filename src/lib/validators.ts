@@ -1,6 +1,41 @@
 import { z } from 'zod'
+import { isValidMediaKey } from './media-storage'
 import { normalizePhone } from './phone'
 import { productOptionGroupSchema } from './product-options'
+
+export const optionalMediaUrlSchema = z
+  .string()
+  .trim()
+  .max(500, 'URL média trop longue (max 500 caractères).')
+  .optional()
+  .default('')
+  .transform((val, ctx) => {
+    if (!val) return ''
+    if (val.startsWith('/api/media/')) {
+      const key = val.slice('/api/media/'.length)
+      if (!isValidMediaKey(key)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Clé média R2 invalide.',
+        })
+        return z.NEVER
+      }
+      return val
+    }
+    try {
+      const parsed = new URL(val)
+      if (parsed.protocol === 'https:') {
+        return val
+      }
+    } catch {
+      // Invalid URL handled below
+    }
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'URL média invalide (chemin /api/media/... ou HTTPS requis).',
+    })
+    return z.NEVER
+  })
 
 export const optionalThumbBase64Schema = z
   .string()
@@ -99,6 +134,10 @@ export const updateStoreProfileSchema = z.object({
   testMode: z.boolean().optional().default(true),
   isOpen: z.boolean().optional().default(true),
   openingHoursText: z.string().trim().max(200).optional().default(''),
+  coverImageUrl: optionalMediaUrlSchema,
+  logoImageUrl: optionalMediaUrlSchema,
+  addressText: z.string().trim().max(160).optional().default(''),
+  deliveryTimeText: z.string().trim().max(80).optional().default(''),
   maxCashOrderAmount: z.preprocess(
     (v) => (v === '' || v === null || v === undefined ? null : v),
     z.coerce.number().int().min(0).nullable(),

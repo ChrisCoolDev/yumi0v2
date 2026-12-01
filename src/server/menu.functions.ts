@@ -40,6 +40,10 @@ export const getPublicMenuFn = createServerFn({ method: 'GET' })
         language: schema.merchants.language,
         isOpen: schema.merchants.isOpen,
         openingHoursText: schema.merchants.openingHoursText,
+        coverImageUrl: schema.merchants.coverImageUrl,
+        logoImageUrl: schema.merchants.logoImageUrl,
+        addressText: schema.merchants.addressText,
+        deliveryTimeText: schema.merchants.deliveryTimeText,
       })
       .from(schema.merchants)
       .where(and(eq(schema.merchants.slug, data.slug), ne(schema.merchants.status, 'suspended')))
@@ -125,6 +129,10 @@ export const getPublicMenuFn = createServerFn({ method: 'GET' })
         language: merchant.language === 'en' ? ('en' as const) : ('fr' as const),
         isOpen: merchant.isOpen,
         openingHoursText: merchant.openingHoursText ?? '',
+        coverImageUrl: merchant.coverImageUrl ?? '',
+        logoImageUrl: merchant.logoImageUrl ?? '',
+        addressText: merchant.addressText ?? '',
+        deliveryTimeText: merchant.deliveryTimeText ?? '',
       },
       categories: visibleCategories,
       products: catalog.products,

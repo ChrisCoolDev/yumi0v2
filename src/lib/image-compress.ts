@@ -156,3 +156,32 @@ export async function compressImageForR2(
     `L'image reste trop lourde après compression (max ${Math.round(MAX_MEDIA_BYTES / (1024 * 1024))} Mo).`,
   )
 }
+
+export async function uploadCompressedMediaToR2(
+  slug: string,
+  file: File,
+  kind: MediaKind,
+): Promise<{ url: string; bytes: number }> {
+  const { blob, mimeType } = await compressImageForR2(file, kind)
+  const ext = mimeType === 'image/webp' ? 'webp' : 'jpg'
+  const formData = new FormData()
+  formData.set('kind', kind)
+  formData.set('file', blob, `${kind}.${ext}`)
+
+  const res = await fetch(`/api/store/${encodeURIComponent(slug)}/media`, {
+    method: 'POST',
+    body: formData,
+  })
+  const payload = (await res.json().catch(() => ({}))) as {
+    url?: string
+    bytes?: number
+    error?: string
+  }
+  if (!res.ok || !payload.url) {
+    throw new Error(payload.error || "Impossible d'envoyer l'image sur R2.")
+  }
+  return {
+    url: payload.url,
+    bytes: payload.bytes ?? blob.size,
+  }
+}

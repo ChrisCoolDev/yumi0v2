@@ -6,10 +6,12 @@ import {
   ChevronRight,
   Clock,
   ExternalLink,
+  MapPin,
   Minus,
   Plus,
   Search,
   ShoppingCart,
+  Store,
   Trash2,
   UtensilsCrossed,
   X,
@@ -292,12 +294,12 @@ function MiniAppMenuPage() {
         <img
           src={`data:image/jpeg;base64,${thumbBase64.trim()}`}
           alt={alt}
-          className="h-14 w-14 shrink-0 rounded-[10px] border border-[#2A3942] object-cover"
+          className="h-14 w-14 shrink-0 rounded-[10px] border border-[#EBEBEB] object-cover"
         />
       )
     }
     return (
-      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[10px] border border-[#2A3942] bg-[#1F2C34] text-[#8696A0]">
+      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[10px] border border-[#EBEBEB] bg-[#F7F7F7] text-[#606060]">
         <UtensilsCrossed className="h-5 w-5" />
       </div>
     )
@@ -339,80 +341,166 @@ function MiniAppMenuPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B141A] text-[#E9EDEF]">
-      <div className="mx-auto flex min-h-screen max-w-md flex-col pb-24">
-        {/* Top Bar */}
-        <header className="sticky top-0 z-20 border-b border-[#222E35] bg-[#111B21]/95 px-4 py-3 backdrop-blur">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              {(activeCategory || query) && (
+    <div className="min-h-screen bg-white text-[#191919] sm:bg-[#F7F7F7]">
+      <div className="mx-auto flex min-h-screen max-w-md flex-col bg-white pb-24 sm:shadow-sm">
+        {/* DoorDash Light Storefront Header */}
+        <header className="bg-white">
+          {/* Cover Banner */}
+          <div className="relative h-40 w-full overflow-hidden bg-gradient-to-br from-[#EB1700] via-[#D91400] to-[#990F00] sm:h-44">
+            {data.merchant.coverImageUrl ? (
+              <img
+                src={data.merchant.coverImageUrl}
+                alt={data.merchant.name}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#EB1700] via-[#D91400] to-[#8F0E00] opacity-90">
+                <UtensilsCrossed className="h-12 w-12 text-white/30" />
+              </div>
+            )}
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-black/20" />
+
+            {/* Top Floating Controls */}
+            <div className="absolute top-3 right-3 left-3 flex items-center justify-between gap-2">
+              <div>
+                {(activeCategory || query) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCatId(null)
+                      setQuery('')
+                    }}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-[#191919] shadow-md backdrop-blur transition hover:bg-white"
+                    aria-label="Retour"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedCatId(null)
-                    setQuery('')
-                  }}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1F2C34] text-[#E9EDEF] hover:bg-[#2A3942]"
-                  aria-label="Retour"
+                  onClick={() => setLang((l) => (l === 'fr' ? 'en' : 'fr'))}
+                  className="rounded-full bg-white/95 px-3 py-1.5 text-[11px] font-bold text-[#191919] shadow-md backdrop-blur transition hover:bg-white"
                 >
-                  <ArrowLeft className="h-4 w-4" />
+                  {lang === 'fr' ? 'EN' : 'FR'}
                 </button>
-              )}
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h1 className="truncate text-[17px] font-semibold text-[#E9EDEF]">
-                    {activeCategory ? localizedName(activeCategory) : data.merchant.name}
-                  </h1>
-                  <span
-                    className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-                      data.merchant.isOpen ? 'bg-[#00A884]' : 'bg-[#F15C6D]'
-                    }`}
-                  />
-                </div>
-                <p className="truncate text-[11px] text-[#8696A0]">
-                  {activeCategory
-                    ? data.merchant.name
-                    : data.session.customerName
-                      ? `${lang === 'en' ? 'Hi' : 'Salut'} ${data.session.customerName} · powered by ${data.brandName}`
-                      : `powered by ${data.brandName}`}
-                </p>
+                <button
+                  type="button"
+                  onClick={() => setCartOpen(true)}
+                  aria-label={lang === 'en' ? 'Open cart' : 'Ouvrir le panier'}
+                  className="relative flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-[#191919] shadow-md backdrop-blur transition hover:bg-white"
+                >
+                  <ShoppingCart className="h-4 w-4" />
+                  {totalCount > 0 && (
+                    <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#EB1700] px-1 text-[10px] font-bold text-white shadow">
+                      {totalCount}
+                    </span>
+                  )}
+                </button>
               </div>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setLang((l) => (l === 'fr' ? 'en' : 'fr'))}
-              className="shrink-0 rounded-full border border-[#2A3942] bg-[#1F2C34] px-2.5 py-1 text-[11px] font-semibold text-[#E9EDEF]"
-            >
-              {lang === 'fr' ? 'EN' : 'FR'}
-            </button>
           </div>
 
-          {/* Search box */}
-          <div className="relative mt-3">
-            <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[#8696A0]" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={
-                lang === 'en' ? 'Search a dish or drink...' : 'Rechercher un plat, une boisson...'
-              }
-              className="w-full rounded-lg border border-[#2A3942] bg-[#202C33] py-2 pr-3 pl-9 text-[13px] text-[#E9EDEF] placeholder-[#8696A0] focus:border-[#00A884] focus:outline-none"
-            />
+          {/* Overlapping Store Logo + Metadata */}
+          <div className="px-4 pb-3">
+            <div className="-mt-8 flex items-end justify-between gap-3">
+              {data.merchant.logoImageUrl ? (
+                <img
+                  src={data.merchant.logoImageUrl}
+                  alt={`Logo ${data.merchant.name}`}
+                  className="relative z-10 h-16 w-16 rounded-full border-[3px] border-white bg-white object-cover shadow-md"
+                />
+              ) : (
+                <div className="relative z-10 flex h-16 w-16 items-center justify-center rounded-full border-[3px] border-white bg-[#EB1700] text-white shadow-md">
+                  <Store className="h-7 w-7" />
+                </div>
+              )}
+
+              <span
+                className={`mb-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                  data.merchant.isOpen
+                    ? 'bg-[#E6F7ED] text-[#0D7A3E]'
+                    : 'bg-[#FDECEE] text-[#C8102E]'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    data.merchant.isOpen ? 'bg-[#0D7A3E]' : 'bg-[#C8102E]'
+                  }`}
+                />
+                {data.merchant.isOpen
+                  ? lang === 'en'
+                    ? 'Open'
+                    : 'Ouvert'
+                  : lang === 'en'
+                    ? 'Closed'
+                    : 'Fermé'}
+              </span>
+            </div>
+
+            <h1 className="mt-2.5 text-[22px] leading-tight font-extrabold tracking-tight text-[#191919]">
+              {activeCategory ? localizedName(activeCategory) : data.merchant.name}
+            </h1>
+
+            {(data.merchant.addressText ||
+              data.merchant.deliveryTimeText ||
+              data.merchant.openingHoursText) && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[#606060]">
+                {data.merchant.addressText && (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-[#606060]" />
+                    {data.merchant.addressText}
+                  </span>
+                )}
+                {(data.merchant.deliveryTimeText || data.merchant.openingHoursText) && (
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="h-3.5 w-3.5 shrink-0 text-[#606060]" />
+                    {[data.merchant.deliveryTimeText, data.merchant.openingHoursText]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Instant Search Bar */}
+            <div className="relative mt-3.5">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#606060]" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={
+                  lang === 'en' ? 'Search a dish or drink...' : 'Rechercher un plat, une boisson...'
+                }
+                className="w-full rounded-full border border-[#EBEBEB] bg-[#F7F7F7] py-2.5 pr-9 pl-10 text-[14px] text-[#191919] placeholder-[#606060] transition focus:border-[#191919] focus:bg-white focus:outline-none"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label={lang === 'en' ? 'Clear search' : 'Effacer la recherche'}
+                  className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-[#606060] hover:bg-[#EBEBEB] hover:text-[#191919]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </header>
 
         {/* Closed banner */}
         {!data.merchant.isOpen && (
-          <div className="mx-4 mt-3 flex items-start gap-2.5 rounded-xl border border-[#F15C6D]/40 bg-[#F15C6D]/10 px-3.5 py-2.5 text-[12px] text-[#FFD1D7]">
-            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#F15C6D]" />
+          <div className="mx-4 mt-2 flex items-start gap-2.5 rounded-xl border border-[#F5C2C7] bg-[#FDECEE] px-3.5 py-2.5 text-[12px] text-[#842029]">
+            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#EB1700]" />
             <div>
               <p className="font-semibold">
                 {lang === 'en' ? 'Store currently closed' : 'Boutique actuellement fermée'}
               </p>
               {data.merchant.openingHoursText && (
-                <p className="mt-0.5 text-[#FFD1D7]/80">{data.merchant.openingHoursText}</p>
+                <p className="mt-0.5 text-[#842029]/80">{data.merchant.openingHoursText}</p>
               )}
             </div>
           </div>
@@ -422,25 +510,25 @@ function MiniAppMenuPage() {
         <main className="flex-1 px-4 pt-3">
           {!selectedCatId && !query.trim() ? (
             <div className="space-y-2.5">
-              {/* Ma commande row (Chataigne style) */}
+              {/* Ma commande row */}
               {totalCount > 0 && (
                 <button
                   type="button"
                   onClick={() => setCartOpen(true)}
-                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#00A884]/40 bg-[#111B21] p-3 text-left transition hover:bg-[#1F2C34]"
+                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#EB1700]/25 bg-[#FFF5F5] p-3 text-left transition hover:bg-[#FFECEB]"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[10px] border border-[#00A884]/50 bg-[#00A884]/15 text-[#00A884]">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[10px] border border-[#EB1700]/25 bg-white text-[#EB1700]">
                       <ShoppingCart className="h-6 w-6" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[15px] font-semibold text-[#E9EDEF]">
+                      <p className="text-[15px] font-semibold text-[#191919]">
                         {lang === 'en' ? 'My order' : 'Ma commande'}
                       </p>
-                      <p className="text-[12px] text-[#8696A0]">
+                      <p className="text-[12px] text-[#606060]">
                         {formatMoney(subtotal, data.merchant.currency)}
                       </p>
-                      <span className="mt-1 inline-block rounded bg-[#00A884]/20 px-2 py-0.5 text-[11px] font-semibold text-[#00A884]">
+                      <span className="mt-1 inline-block rounded bg-[#EB1700]/10 px-2 py-0.5 text-[11px] font-semibold text-[#EB1700]">
                         {totalCount}{' '}
                         {lang === 'en'
                           ? `item${totalCount > 1 ? 's' : ''}`
@@ -448,19 +536,19 @@ function MiniAppMenuPage() {
                       </span>
                     </div>
                   </div>
-                  <ChevronRight className="h-5 w-5 shrink-0 text-[#8696A0]" />
+                  <ChevronRight className="h-5 w-5 shrink-0 text-[#606060]" />
                 </button>
               )}
 
               {/* Categories list */}
               {data.categories.length === 0 ? (
-                <div className="rounded-xl border border-[#222E35] bg-[#111B21] p-8 text-center text-[13px] text-[#8696A0]">
+                <div className="rounded-xl border border-[#EBEBEB] bg-[#F7F7F7] p-8 text-center text-[13px] text-[#606060]">
                   {lang === 'en'
                     ? 'No menu items available right now.'
                     : 'Aucun article disponible pour le moment.'}
                 </div>
               ) : (
-                <div className="divide-y divide-[#222E35] overflow-hidden rounded-xl border border-[#222E35] bg-[#111B21]">
+                <div className="divide-y divide-[#EBEBEB] overflow-hidden rounded-xl border border-[#EBEBEB] bg-white">
                   {data.categories.map((cat) => {
                     const count = countByCat.get(cat.id) ?? 0
                     const title = localizedName(cat)
@@ -469,15 +557,15 @@ function MiniAppMenuPage() {
                         key={cat.id}
                         type="button"
                         onClick={() => setSelectedCatId(cat.id)}
-                        className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition hover:bg-[#1F2C34]"
+                        className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition hover:bg-[#F7F7F7]"
                       >
                         <div className="flex min-w-0 items-center gap-3.5">
                           {renderThumb(cat.imageThumbBase64, title)}
                           <div className="min-w-0">
-                            <p className="truncate text-[15px] font-medium text-[#E9EDEF]">
+                            <p className="truncate text-[15px] font-medium text-[#191919]">
                               {title}
                             </p>
-                            <p className="text-[12px] text-[#8696A0]">
+                            <p className="text-[12px] text-[#606060]">
                               {count}{' '}
                               {lang === 'en'
                                 ? `item${count > 1 ? 's' : ''}`
@@ -485,7 +573,7 @@ function MiniAppMenuPage() {
                             </p>
                           </div>
                         </div>
-                        <ChevronRight className="h-5 w-5 shrink-0 text-[#8696A0]" />
+                        <ChevronRight className="h-5 w-5 shrink-0 text-[#606060]" />
                       </button>
                     )
                   })}
@@ -494,7 +582,7 @@ function MiniAppMenuPage() {
             </div>
           ) : (
             <div className="space-y-2.5">
-              <p className="px-1 text-[12px] font-medium text-[#8696A0]">
+              <p className="px-1 text-[12px] font-medium text-[#606060]">
                 {query.trim()
                   ? lang === 'en'
                     ? `${filteredProducts.length} result(s)`
@@ -505,11 +593,11 @@ function MiniAppMenuPage() {
               </p>
 
               {filteredProducts.length === 0 ? (
-                <div className="rounded-xl border border-[#222E35] bg-[#111B21] p-8 text-center text-[13px] text-[#8696A0]">
+                <div className="rounded-xl border border-[#EBEBEB] bg-[#F7F7F7] p-8 text-center text-[13px] text-[#606060]">
                   {lang === 'en' ? 'No matching items.' : 'Aucun article trouvé.'}
                 </div>
               ) : (
-                <div className="divide-y divide-[#222E35] overflow-hidden rounded-xl border border-[#222E35] bg-[#111B21]">
+                <div className="divide-y divide-[#EBEBEB] overflow-hidden rounded-xl border border-[#EBEBEB] bg-white">
                   {filteredProducts.map((prod) => {
                     const pName = localizedName(prod)
                     const hasOpts = (prod.options?.length ?? 0) > 0
@@ -522,28 +610,28 @@ function MiniAppMenuPage() {
                         key={prod.id}
                         type="button"
                         onClick={() => openProductDetail(prod)}
-                        className="flex w-full items-start justify-between gap-3 px-3.5 py-3 text-left transition hover:bg-[#1F2C34]"
+                        className="flex w-full items-start justify-between gap-3 px-3.5 py-3 text-left transition hover:bg-[#F7F7F7]"
                       >
                         <div className="flex min-w-0 items-start gap-3">
                           {renderThumb(prod.imageThumbBase64, pName)}
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[15px] font-medium text-[#E9EDEF]">
+                              <span className="text-[15px] font-medium text-[#191919]">
                                 {pName}
                               </span>
                               {inCartQty > 0 && (
-                                <span className="rounded bg-[#00A884]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#00A884]">
+                                <span className="rounded bg-[#EB1700]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#EB1700]">
                                   ×{inCartQty}
                                 </span>
                               )}
                             </div>
                             {prod.description?.trim() && (
-                              <p className="mt-0.5 line-clamp-2 text-[12px] text-[#8696A0]">
+                              <p className="mt-0.5 line-clamp-2 text-[12px] text-[#606060]">
                                 {prod.description.trim()}
                               </p>
                             )}
                             {hasOpts && (
-                              <span className="mt-1 inline-block text-[11px] font-medium text-[#00A884]">
+                              <span className="mt-1 inline-block text-[11px] font-medium text-[#EB1700]">
                                 {lang === 'en' ? 'Customizable options' : 'Options disponibles'}
                               </span>
                             )}
@@ -551,7 +639,7 @@ function MiniAppMenuPage() {
                         </div>
 
                         <div className="shrink-0 text-right">
-                          <span className="text-[13px] font-semibold text-[#E9EDEF] tabular-nums">
+                          <span className="text-[13px] font-semibold text-[#191919] tabular-nums">
                             {formatMoney(prod.price, data.merchant.currency)}
                           </span>
                         </div>

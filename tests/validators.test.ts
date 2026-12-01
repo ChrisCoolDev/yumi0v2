@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  optionalMediaUrlSchema,
   saveDriverSchema,
   saveProductSchema,
   saveZoneSchema,
   slugSchema,
+  updateStoreProfileSchema,
   validateNotchPaySecrets,
   validateWhatsAppToken,
 } from '../src/lib/validators'
@@ -73,5 +75,38 @@ describe('domain validators', () => {
     expect(driver.phone).toBe('237650123456')
 
     expect(() => saveDriverSchema.parse({ name: 'Paul', phone: '123' })).toThrow()
+  })
+
+  it('validates optional media URLs and Storefront Branding fields strictly', () => {
+    const validR2Url =
+      '/api/media/merchants/51f1637a-fcfd-42d0-aabf-02264539e275/cover/a1b2c3d4-e5f6-4789-abcd-0123456789ef.webp'
+    const validLogoUrl =
+      '/api/media/merchants/51f1637a-fcfd-42d0-aabf-02264539e275/logo/a1b2c3d4-e5f6-4789-abcd-0123456789ef.png'
+
+    expect(optionalMediaUrlSchema.parse('')).toBe('')
+    expect(optionalMediaUrlSchema.parse(undefined)).toBe('')
+    expect(optionalMediaUrlSchema.parse(validR2Url)).toBe(validR2Url)
+    expect(optionalMediaUrlSchema.parse('https://cdn.example.com/banner.jpg')).toBe(
+      'https://cdn.example.com/banner.jpg',
+    )
+
+    expect(() => optionalMediaUrlSchema.parse('javascript:alert(1)')).toThrow()
+    expect(() => optionalMediaUrlSchema.parse('http://insecure.example.com/a.jpg')).toThrow()
+    expect(() => optionalMediaUrlSchema.parse('data:image/png;base64,AAAA')).toThrow()
+    expect(() => optionalMediaUrlSchema.parse('/api/media/../secret.png')).toThrow()
+
+    const profile = updateStoreProfileSchema.parse({
+      name: 'Friends Food',
+      maxCashOrderAmount: null,
+      coverImageUrl: validR2Url,
+      logoImageUrl: validLogoUrl,
+      addressText: 'Bonapriso, Rue Koloko',
+      deliveryTimeText: 'Livraison en 30 min',
+    })
+
+    expect(profile.coverImageUrl).toBe(validR2Url)
+    expect(profile.logoImageUrl).toBe(validLogoUrl)
+    expect(profile.addressText).toBe('Bonapriso, Rue Koloko')
+    expect(profile.deliveryTimeText).toBe('Livraison en 30 min')
   })
 })
