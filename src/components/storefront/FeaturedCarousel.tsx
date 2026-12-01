@@ -1,15 +1,18 @@
-import { Plus, UtensilsCrossed } from 'lucide-react'
+import { UtensilsCrossed } from 'lucide-react'
 import { getPromoPriceDisplay, resolveProductImageSrc } from '@/lib/storefront'
 import type { CatalogProduct } from '@/server/bot/catalog'
+import { QuickAddControl } from './QuickAddControl'
 
 interface FeaturedCarouselProps {
   products: CatalogProduct[]
   currency: string
   lang: 'fr' | 'en'
   isOpen: boolean
+  getQuickAddQty: (productNumber: number) => number
   formatPrice: (amount: number, currency: string) => string
   onSelectProduct: (product: CatalogProduct) => void
-  onAddProduct: (product: CatalogProduct) => void
+  onQuickAdd: (product: CatalogProduct) => void
+  onQuickDecrement: (product: CatalogProduct) => void
 }
 
 export function FeaturedCarousel({
@@ -17,9 +20,11 @@ export function FeaturedCarousel({
   currency,
   lang,
   isOpen,
+  getQuickAddQty,
   formatPrice,
   onSelectProduct,
-  onAddProduct,
+  onQuickAdd,
+  onQuickDecrement,
 }: FeaturedCarouselProps) {
   if (products.length === 0) return null
 
@@ -64,15 +69,18 @@ export function FeaturedCarousel({
                   </span>
                 )}
 
-                <button
-                  type="button"
-                  disabled={!isOpen}
-                  onClick={() => onAddProduct(prod)}
-                  aria-label={`${lang === 'en' ? 'Add' : 'Ajouter'} ${name}`}
-                  className="absolute right-2.5 bottom-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#191919] shadow-md ring-1 ring-black/5 transition hover:bg-[#EB1700] hover:text-white disabled:opacity-40"
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
+                <div className="absolute right-2.5 bottom-2.5">
+                  <QuickAddControl
+                    product={prod}
+                    productName={name}
+                    quickAddQty={getQuickAddQty(prod.productNumber)}
+                    isOpen={isOpen}
+                    lang={lang}
+                    onQuickAdd={onQuickAdd}
+                    onQuickDecrement={onQuickDecrement}
+                    onOpenDetail={onSelectProduct}
+                  />
+                </div>
               </div>
 
               <button

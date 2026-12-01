@@ -120,3 +120,10 @@ export function getPromoPriceDisplay(
     discountPercent,
   }
 }
+
+export function canQuickAddProduct<
+  T extends { required: boolean; choices: ReadonlyArray<unknown> },
+>(product: { options?: ReadonlyArray<T> | null }): boolean {
+  const groups = product.options ?? []
+  return !groups.some((group) => group.required && group.choices.length > 0)
+}

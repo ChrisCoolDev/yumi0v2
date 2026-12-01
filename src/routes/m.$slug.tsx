@@ -18,8 +18,10 @@ import {
 import { useToast } from '@/components/ui'
 import { CategoryPopover } from '@/components/storefront/CategoryPopover'
 import { FeaturedCarousel } from '@/components/storefront/FeaturedCarousel'
+import { ProductCard } from '@/components/storefront/ProductCard'
+import { ProductDetailSheet } from '@/components/storefront/ProductDetailSheet'
 import { buildPublicWhatsAppOrderText } from '@/lib/miniapp-menu'
-import { getFeaturedProducts, resolveCategoryVisual } from '@/lib/storefront'
+import { canQuickAddProduct, getFeaturedProducts, resolveCategoryVisual } from '@/lib/storefront'
 import {
   computeItemSignature,
   formatItemModifiersText,
@@ -233,6 +235,54 @@ function MiniAppMenuPage() {
     setCartLines((prev) => prev.filter((l) => l.key !== key))
   }
 
+  const plainCartKey = (productNumber: number) => `${productNumber}::`
+
+  const getQuickAddQty = (productNumber: number) => {
+    const key = plainCartKey(productNumber)
+    return cartLines.find((l) => l.key === key)?.quantity ?? 0
+  }
+
+  const getTotalProductQty = (productNumber: number) =>
+    cartLines
+      .filter((l) => l.productNumber === productNumber)
+      .reduce((sum, l) => sum + l.quantity, 0)
+
+  const handleQuickAdd = (prod: MenuProduct) => {
+    if (!data.merchant.isOpen) return
+    if (!canQuickAddProduct(prod)) {
+      openProductDetail(prod)
+      return
+    }
+    const lineKey = plainCartKey(prod.productNumber)
+    setCartLines((prev) => {
+      const idx = prev.findIndex((l) => l.key === lineKey)
+      if (idx >= 0) {
+        return prev.map((l, i) =>
+          i === idx ? { ...l, quantity: Math.min(50, l.quantity + 1) } : l,
+        )
+      }
+      return [
+        ...prev,
+        {
+          key: lineKey,
+          productNumber: prod.productNumber,
+          name: prod.name,
+          nameEn: prod.nameEn,
+          basePrice: prod.price,
+          unitPrice: prod.price,
+          quantity: 1,
+          optionIds: [],
+          selectedOptions: [],
+          note: '',
+        },
+      ]
+    })
+  }
+
+  const handleQuickDecrement = (prod: MenuProduct) => {
+    updateCartLineQty(plainCartKey(prod.productNumber), -1)
+  }
+
   const handleSubmitOrder = async () => {
     if (cartLines.length === 0) return
 
@@ -285,23 +335,6 @@ function MiniAppMenuPage() {
           : 'Commande copiée ! Colle-la dans la discussion WhatsApp.',
       )
     }
-  }
-
-  const renderThumb = (thumbBase64: string | null | undefined, alt: string) => {
-    if (thumbBase64?.trim()) {
-      return (
-        <img
-          src={`data:image/jpeg;base64,${thumbBase64.trim()}`}
-          alt={alt}
-          className="h-14 w-14 shrink-0 rounded-[10px] border border-[#EBEBEB] object-cover"
-        />
-      )
-    }
-    return (
-      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[10px] border border-[#EBEBEB] bg-[#F7F7F7] text-[#606060]">
-        <UtensilsCrossed className="h-5 w-5" />
-      </div>
-    )
   }
 
   if (submitResult) {
@@ -552,141 +585,82 @@ function MiniAppMenuPage() {
           )}
 
           {!query.trim() ? (
-            <div className="space-y-2.5">
+            <div className="space-y-4">
               {/* Conditional Featured / Promos Carousel */}
               <FeaturedCarousel
                 products={featuredProducts}
                 currency={data.merchant.currency}
                 lang={lang}
                 isOpen={data.merchant.isOpen}
+                getQuickAddQty={getQuickAddQty}
                 formatPrice={formatMoney}
                 onSelectProduct={(prod) => openProductDetail(prod)}
-                onAddProduct={(prod) => openProductDetail(prod)}
+                onQuickAdd={handleQuickAdd}
+                onQuickDecrement={handleQuickDecrement}
               />
 
-              {/* Categories / quick browse placeholder until Menu complet in Ticket 05 */}
-              {data.categories.length === 0 && (
-                <div className="rounded-xl border border-[#EBEBEB] bg-[#F7F7F7] p-8 text-center text-[13px] text-[#606060]">
-                  {lang === 'en'
-                    ? 'No menu items available right now.'
-                    : 'Aucun article disponible pour le moment.'}
-                </div>
-              )}
-              {data.products.length > 0 && (
-                <div className="divide-y divide-[#EBEBEB] overflow-hidden rounded-xl border border-[#EBEBEB] bg-white">
-                  {data.products.map((prod) => {
-                    const pName = localizedName(prod)
-                    const hasOpts = (prod.options?.length ?? 0) > 0
-                    const inCartQty = cartLines
-                      .filter((l) => l.productNumber === prod.productNumber)
-                      .reduce((s, l) => s + l.quantity, 0)
+              {/* Menu complet (2-column vertical DoorDash grid) */}
+              <section aria-label={lang === 'en' ? 'Full menu' : 'Menu complet'}>
+                <h2 className="mb-3 text-[18px] font-extrabold tracking-tight text-[#191919]">
+                  {lang === 'en' ? 'Full menu' : 'Menu complet'}
+                </h2>
 
-                    return (
-                      <button
+                {data.products.length === 0 ? (
+                  <div className="rounded-2xl bg-[#F7F7F7] p-8 text-center text-[13px] text-[#606060]">
+                    {lang === 'en'
+                      ? 'No menu items available right now.'
+                      : 'Aucun article disponible pour le moment.'}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-5">
+                    {data.products.map((prod) => (
+                      <ProductCard
                         key={prod.id}
-                        type="button"
-                        onClick={() => openProductDetail(prod)}
-                        className="flex w-full items-start justify-between gap-3 px-3.5 py-3 text-left transition hover:bg-[#F7F7F7]"
-                      >
-                        <div className="flex min-w-0 items-start gap-3">
-                          {renderThumb(prod.imageThumbBase64, pName)}
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[15px] font-medium text-[#191919]">
-                                {pName}
-                              </span>
-                              {inCartQty > 0 && (
-                                <span className="rounded bg-[#EB1700]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#EB1700]">
-                                  ×{inCartQty}
-                                </span>
-                              )}
-                            </div>
-                            {prod.description?.trim() && (
-                              <p className="mt-0.5 line-clamp-2 text-[12px] text-[#606060]">
-                                {prod.description.trim()}
-                              </p>
-                            )}
-                            {hasOpts && (
-                              <span className="mt-1 inline-block text-[11px] font-medium text-[#EB1700]">
-                                {lang === 'en' ? 'Customizable options' : 'Options disponibles'}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="shrink-0 text-right">
-                          <span className="text-[13px] font-semibold text-[#191919] tabular-nums">
-                            {formatMoney(prod.price, data.merchant.currency)}
-                          </span>
-                        </div>
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
+                        product={prod}
+                        currency={data.merchant.currency}
+                        lang={lang}
+                        isOpen={data.merchant.isOpen}
+                        quickAddQty={getQuickAddQty(prod.productNumber)}
+                        totalInCartQty={getTotalProductQty(prod.productNumber)}
+                        formatPrice={formatMoney}
+                        onOpenDetail={openProductDetail}
+                        onQuickAdd={handleQuickAdd}
+                        onQuickDecrement={handleQuickDecrement}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
             </div>
           ) : (
-            <div className="space-y-2.5">
-              <p className="px-1 text-[12px] font-medium text-[#606060]">
+            <div className="space-y-3">
+              <p className="text-[13px] font-semibold text-[#606060]">
                 {lang === 'en'
                   ? `${filteredProducts.length} result(s)`
                   : `${filteredProducts.length} résultat(s)`}
               </p>
 
               {filteredProducts.length === 0 ? (
-                <div className="rounded-xl border border-[#EBEBEB] bg-[#F7F7F7] p-8 text-center text-[13px] text-[#606060]">
+                <div className="rounded-2xl bg-[#F7F7F7] p-8 text-center text-[13px] text-[#606060]">
                   {lang === 'en' ? 'No matching items.' : 'Aucun article trouvé.'}
                 </div>
               ) : (
-                <div className="divide-y divide-[#EBEBEB] overflow-hidden rounded-xl border border-[#EBEBEB] bg-white">
-                  {filteredProducts.map((prod) => {
-                    const pName = localizedName(prod)
-                    const hasOpts = (prod.options?.length ?? 0) > 0
-                    const inCartQty = cartLines
-                      .filter((l) => l.productNumber === prod.productNumber)
-                      .reduce((s, l) => s + l.quantity, 0)
-
-                    return (
-                      <button
-                        key={prod.id}
-                        type="button"
-                        onClick={() => openProductDetail(prod)}
-                        className="flex w-full items-start justify-between gap-3 px-3.5 py-3 text-left transition hover:bg-[#F7F7F7]"
-                      >
-                        <div className="flex min-w-0 items-start gap-3">
-                          {renderThumb(prod.imageThumbBase64, pName)}
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[15px] font-medium text-[#191919]">
-                                {pName}
-                              </span>
-                              {inCartQty > 0 && (
-                                <span className="rounded bg-[#EB1700]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#EB1700]">
-                                  ×{inCartQty}
-                                </span>
-                              )}
-                            </div>
-                            {prod.description?.trim() && (
-                              <p className="mt-0.5 line-clamp-2 text-[12px] text-[#606060]">
-                                {prod.description.trim()}
-                              </p>
-                            )}
-                            {hasOpts && (
-                              <span className="mt-1 inline-block text-[11px] font-medium text-[#EB1700]">
-                                {lang === 'en' ? 'Customizable options' : 'Options disponibles'}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="shrink-0 text-right">
-                          <span className="text-[13px] font-semibold text-[#191919] tabular-nums">
-                            {formatMoney(prod.price, data.merchant.currency)}
-                          </span>
-                        </div>
-                      </button>
-                    )
-                  })}
+                <div className="grid grid-cols-2 gap-x-3 gap-y-5">
+                  {filteredProducts.map((prod) => (
+                    <ProductCard
+                      key={prod.id}
+                      product={prod}
+                      currency={data.merchant.currency}
+                      lang={lang}
+                      isOpen={data.merchant.isOpen}
+                      quickAddQty={getQuickAddQty(prod.productNumber)}
+                      totalInCartQty={getTotalProductQty(prod.productNumber)}
+                      formatPrice={formatMoney}
+                      onOpenDetail={openProductDetail}
+                      onQuickAdd={handleQuickAdd}
+                      onQuickDecrement={handleQuickDecrement}
+                    />
+                  ))}
                 </div>
               )}
             </div>
@@ -723,175 +697,38 @@ function MiniAppMenuPage() {
           currency={data.merchant.currency}
           lang={lang}
           isOpen={data.merchant.isOpen}
+          getQuickAddQty={getQuickAddQty}
+          getTotalProductQty={getTotalProductQty}
           formatPrice={formatMoney}
           onClose={() => setSelectedCatId(null)}
           onSelectProduct={(prod) => openProductDetail(prod)}
-          onAddProduct={(prod) => openProductDetail(prod)}
+          onQuickAdd={handleQuickAdd}
+          onQuickDecrement={handleQuickDecrement}
         />
       )}
 
       {/* Product Detail Bottom Sheet */}
       {activeProduct && (
-        <div
-          className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 backdrop-blur-[1px] sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setActiveProduct(null)
+        <ProductDetailSheet
+          product={activeProduct}
+          currency={data.merchant.currency}
+          lang={lang}
+          isOpen={data.merchant.isOpen}
+          quantity={detailQty}
+          selectedOptions={detailOpts}
+          note={detailNote}
+          error={detailError}
+          unitPrice={computeDetailPricing(activeProduct).unitPrice}
+          formatPrice={formatMoney}
+          onClose={() => setActiveProduct(null)}
+          onQuantityChange={setDetailQty}
+          onSelectOption={(groupId, choiceId) => {
+            setDetailError('')
+            setDetailOpts((prev) => ({ ...prev, [groupId]: choiceId }))
           }}
-        >
-          <div className="flex max-h-[90vh] w-full max-w-md flex-col rounded-t-2xl border border-[#222E35] bg-[#111B21] text-[#E9EDEF] sm:rounded-2xl">
-            <div className="flex items-center justify-between border-b border-[#222E35] px-4 py-3">
-              <h2 className="truncate text-[16px] font-semibold">
-                {localizedName(activeProduct)}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setActiveProduct(null)}
-                className="rounded-full p-1 text-[#8696A0] hover:bg-[#1F2C34] hover:text-[#E9EDEF]"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-              {activeProduct.imageThumbBase64?.trim() && (
-                <img
-                  src={`data:image/jpeg;base64,${activeProduct.imageThumbBase64.trim()}`}
-                  alt={localizedName(activeProduct)}
-                  className="mx-auto h-44 w-full rounded-xl border border-[#2A3942] object-cover"
-                />
-              )}
-
-              <div>
-                <p className="text-[18px] font-bold text-[#00A884] tabular-nums">
-                  {formatMoney(
-                    computeDetailPricing(activeProduct).unitPrice,
-                    data.merchant.currency,
-                  )}
-                </p>
-                {activeProduct.description?.trim() && (
-                  <p className="mt-1 text-[13px] leading-relaxed text-[#8696A0]">
-                    {activeProduct.description.trim()}
-                  </p>
-                )}
-              </div>
-
-              {/* Quantity stepper */}
-              <div className="flex items-center justify-between rounded-xl border border-[#2A3942] bg-[#1F2C34] px-3.5 py-2.5">
-                <span className="text-[14px] font-medium">
-                  {lang === 'en' ? 'Quantity' : 'Quantité'}
-                </span>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setDetailQty((q) => Math.max(1, q - 1))}
-                    className="flex h-8 w-8 items-center justify-center rounded-full border border-[#3B4A54] bg-[#111B21] text-[#E9EDEF]"
-                  >
-                    <Minus className="h-4 w-4" />
-                  </button>
-                  <span className="w-6 text-center text-[15px] font-bold tabular-nums">
-                    {detailQty}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setDetailQty((q) => Math.min(50, q + 1))}
-                    className="flex h-8 w-8 items-center justify-center rounded-full border border-[#3B4A54] bg-[#111B21] text-[#E9EDEF]"
-                  >
-                    <Plus className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Option Groups */}
-              {(activeProduct.options ?? []).map((group) => (
-                <div key={group.id} className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[14px] font-semibold text-[#E9EDEF]">
-                      {group.title}
-                    </span>
-                    {group.required && (
-                      <span className="rounded bg-[#00A884]/20 px-2 py-0.5 text-[10px] font-semibold text-[#00A884]">
-                        {lang === 'en' ? 'Required' : 'Obligatoire'}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="divide-y divide-[#222E35] overflow-hidden rounded-xl border border-[#2A3942] bg-[#1F2C34]">
-                    {group.choices.map((choice) => {
-                      const picked = detailOpts[group.id] === choice.id
-                      return (
-                        <label
-                          key={choice.id}
-                          className="flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-[#2A3942]"
-                        >
-                          <div className="flex items-center gap-3">
-                            <input
-                              type="radio"
-                              name={`opt_${group.id}`}
-                              checked={picked}
-                              onChange={() => {
-                                setDetailError('')
-                                setDetailOpts((prev) => ({ ...prev, [group.id]: choice.id }))
-                              }}
-                              className="h-4 w-4 accent-[#00A884]"
-                            />
-                            <span className="text-[14px] text-[#E9EDEF]">{choice.label}</span>
-                          </div>
-                          {choice.priceDelta > 0 && (
-                            <span className="text-[12px] font-medium text-[#8696A0] tabular-nums">
-                              +{formatMoney(choice.priceDelta, data.merchant.currency)}
-                            </span>
-                          )}
-                        </label>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
-
-              {/* Kitchen note */}
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="miniapp-note"
-                  className="block text-[12px] font-medium text-[#8696A0]"
-                >
-                  {lang === 'en'
-                    ? 'Kitchen note (optional, e.g. no pepper)'
-                    : 'Note cuisine (optionnel, ex : sans piment)'}
-                </label>
-                <input
-                  id="miniapp-note"
-                  type="text"
-                  maxLength={160}
-                  value={detailNote}
-                  onChange={(e) => setDetailNote(e.target.value)}
-                  placeholder={lang === 'en' ? 'Well done, no onion...' : 'Sans piment, bien cuit...'}
-                  className="w-full rounded-xl border border-[#2A3942] bg-[#202C33] px-3.5 py-2.5 text-[13px] text-[#E9EDEF] placeholder-[#667781] focus:border-[#00A884] focus:outline-none"
-                />
-              </div>
-
-              {detailError && (
-                <p className="rounded-lg bg-[#F15C6D]/15 px-3 py-2 text-[12px] font-medium text-[#FFD1D7]">
-                  {detailError}
-                </p>
-              )}
-            </div>
-
-            <div className="border-t border-[#222E35] p-4">
-              <button
-                type="button"
-                disabled={!data.merchant.isOpen}
-                onClick={handleAddDetailToCart}
-                className="w-full rounded-full bg-[#00A884] py-3.5 text-[15px] font-bold text-[#0B141A] transition hover:bg-[#06CF9C] disabled:opacity-50"
-              >
-                {lang === 'en' ? 'Add' : 'Valider'} ·{' '}
-                {formatMoney(
-                  computeDetailPricing(activeProduct).unitPrice * detailQty,
-                  data.merchant.currency,
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
+          onNoteChange={setDetailNote}
+          onSubmit={handleAddDetailToCart}
+        />
       )}
 
       {/* Cart Review Bottom Sheet */}

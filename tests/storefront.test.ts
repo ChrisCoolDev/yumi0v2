@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  canQuickAddProduct,
   CATEGORY_ICON_KEYS,
   CATEGORY_VISUAL_REGISTRY,
   getFeaturedProducts,
@@ -107,5 +108,48 @@ describe('Storefront Domain Helpers', () => {
       originalPrice: null,
       discountPercent: null,
     })
+  })
+
+  it('determines quick-add eligibility strictly from required option groups with choices', () => {
+    expect(canQuickAddProduct({})).toBe(true)
+    expect(canQuickAddProduct({ options: [] })).toBe(true)
+    expect(
+      canQuickAddProduct({
+        options: [
+          {
+            id: 'opt_sauce',
+            title: 'Sauce',
+            required: false,
+            choices: [{ id: 'c1', label: 'Piment', priceDelta: 0 }],
+          },
+        ],
+      }),
+    ).toBe(true)
+
+    expect(
+      canQuickAddProduct({
+        options: [
+          {
+            id: 'opt_empty',
+            title: 'Vide',
+            required: true,
+            choices: [],
+          },
+        ],
+      }),
+    ).toBe(true)
+
+    expect(
+      canQuickAddProduct({
+        options: [
+          {
+            id: 'opt_acc',
+            title: 'Accompagnement',
+            required: true,
+            choices: [{ id: 'c_riz', label: 'Riz', priceDelta: 0 }],
+          },
+        ],
+      }),
+    ).toBe(false)
   })
 })

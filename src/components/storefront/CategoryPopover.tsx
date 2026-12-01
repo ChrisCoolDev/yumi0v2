@@ -1,6 +1,6 @@
-import { Plus, UtensilsCrossed, X } from 'lucide-react'
-import { resolveProductImageSrc } from '@/lib/storefront'
+import { X } from 'lucide-react'
 import type { CatalogCategory, CatalogProduct } from '@/server/bot/catalog'
+import { ProductCard } from './ProductCard'
 
 interface CategoryPopoverProps {
   category: CatalogCategory
@@ -8,10 +8,13 @@ interface CategoryPopoverProps {
   currency: string
   lang: 'fr' | 'en'
   isOpen: boolean
+  getQuickAddQty: (productNumber: number) => number
+  getTotalProductQty: (productNumber: number) => number
   formatPrice: (amount: number, currency: string) => string
   onClose: () => void
   onSelectProduct: (product: CatalogProduct) => void
-  onAddProduct: (product: CatalogProduct) => void
+  onQuickAdd: (product: CatalogProduct) => void
+  onQuickDecrement: (product: CatalogProduct) => void
 }
 
 export function CategoryPopover({
@@ -20,10 +23,13 @@ export function CategoryPopover({
   currency,
   lang,
   isOpen,
+  getQuickAddQty,
+  getTotalProductQty,
   formatPrice,
   onClose,
   onSelectProduct,
-  onAddProduct,
+  onQuickAdd,
+  onQuickDecrement,
 }: CategoryPopoverProps) {
   const catTitle = lang === 'en' && category.nameEn?.trim() ? category.nameEn.trim() : category.name
 
@@ -68,62 +74,22 @@ export function CategoryPopover({
                 : 'Aucun article actif dans cette catégorie.'}
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
-              {products.map((prod) => {
-                const name =
-                  lang === 'en' && prod.nameEn?.trim() ? prod.nameEn.trim() : prod.name
-                const thumbSrc = resolveProductImageSrc(prod)
-
-                return (
-                  <div
-                    key={prod.id}
-                    className="flex flex-col overflow-hidden rounded-2xl border border-[#EBEBEB] bg-white"
-                  >
-                    <div className="relative aspect-square w-full bg-[#F7F7F7]">
-                      <button
-                        type="button"
-                        onClick={() => onSelectProduct(prod)}
-                        className="block h-full w-full text-left"
-                      >
-                        {thumbSrc ? (
-                          <img
-                            src={thumbSrc}
-                            alt={name}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-[#9CA3AF]">
-                            <UtensilsCrossed className="h-7 w-7" />
-                          </div>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={!isOpen}
-                        onClick={() => onAddProduct(prod)}
-                        aria-label={`${lang === 'en' ? 'Add' : 'Ajouter'} ${name}`}
-                        className="absolute right-2 bottom-2 flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#191919] shadow-md ring-1 ring-black/5 transition hover:bg-[#EB1700] hover:text-white disabled:opacity-40"
-                      >
-                        <Plus className="h-4 w-4" />
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onSelectProduct(prod)}
-                      className="flex flex-1 flex-col justify-between p-2.5 text-left"
-                    >
-                      <p className="line-clamp-2 text-[13px] leading-snug font-semibold text-[#191919]">
-                        {name}
-                      </p>
-                      <p className="mt-1 text-[13px] font-bold text-[#191919] tabular-nums">
-                        {formatPrice(prod.price, currency)}
-                      </p>
-                    </button>
-                  </div>
-                )
-              })}
+            <div className="grid grid-cols-2 gap-x-3 gap-y-5">
+              {products.map((prod) => (
+                <ProductCard
+                  key={prod.id}
+                  product={prod}
+                  currency={currency}
+                  lang={lang}
+                  isOpen={isOpen}
+                  quickAddQty={getQuickAddQty(prod.productNumber)}
+                  totalInCartQty={getTotalProductQty(prod.productNumber)}
+                  formatPrice={formatPrice}
+                  onOpenDetail={onSelectProduct}
+                  onQuickAdd={onQuickAdd}
+                  onQuickDecrement={onQuickDecrement}
+                />
+              ))}
             </div>
           )}
         </div>
