@@ -8,6 +8,7 @@ node_modules/
 cookies.txt
 auth/
 scratch/
+.scratch/
 dist/
 .output/
 .wrangler/
